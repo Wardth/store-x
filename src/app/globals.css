@@ -1,0 +1,176 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 33% 98%;
+    --foreground: 220 18% 12%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 220 18% 12%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 18% 12%;
+
+    /* Construction orange — primary brand colour */
+    --primary: 24 94% 46%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 210 24% 94%;
+    --secondary-foreground: 220 18% 20%;
+
+    --muted: 210 24% 96%;
+    --muted-foreground: 220 10% 45%;
+
+    --accent: 201 90% 42%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 152 62% 36%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 48%;
+    --warning-foreground: 30 60% 14%;
+
+    --border: 220 14% 90%;
+    --input: 220 14% 88%;
+    --ring: 24 94% 46%;
+
+    --radius: 0.75rem;
+    --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+      'Noto Sans', sans-serif;
+  }
+
+  .dark {
+    --background: 222 24% 8%;
+    --foreground: 40 20% 96%;
+
+    --card: 222 22% 11%;
+    --card-foreground: 40 20% 96%;
+
+    --popover: 222 22% 11%;
+    --popover-foreground: 40 20% 96%;
+
+    --primary: 24 94% 52%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 220 16% 18%;
+    --secondary-foreground: 40 20% 96%;
+
+    --muted: 220 16% 16%;
+    --muted-foreground: 220 10% 65%;
+
+    --accent: 201 90% 52%;
+    --accent-foreground: 222 24% 8%;
+
+    --destructive: 0 72% 56%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 152 55% 44%;
+    --success-foreground: 222 24% 8%;
+
+    --warning: 38 92% 55%;
+    --warning-foreground: 30 60% 12%;
+
+    --border: 220 14% 22%;
+    --input: 220 14% 24%;
+    --ring: 24 94% 52%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    min-height: 100dvh;
+  }
+
+  ::selection {
+    @apply bg-primary/20 text-foreground;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-semibold tracking-tight;
+  }
+
+  a,
+  button {
+    @apply outline-none;
+  }
+
+  :focus-visible {
+    @apply ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@layer components {
+  .page-shell {
+    @apply container py-8 sm:py-10 lg:py-12;
+  }
+
+  .surface-card {
+    @apply rounded-lg border border-border bg-card text-card-foreground shadow-soft;
+  }
+
+  .muted-caption {
+    @apply text-sm text-muted-foreground;
+  }
+
+  .section-heading {
+    @apply text-xl font-semibold tracking-tight sm:text-2xl;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .skeleton {
+    @apply relative overflow-hidden bg-muted;
+  }
+
+  .skeleton::after {
+    @apply absolute inset-0;
+    content: '';
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.55),
+      transparent
+    );
+    transform: translateX(-100%);
+    animation: shimmer 1.4s infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

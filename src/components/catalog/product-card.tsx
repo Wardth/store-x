@@ -1,0 +1,135 @@
+'use client';
+
+import { Images, Package } from 'lucide-react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useTranslation } from 'react-i18next';
+
+import { AddToCartButton } from '@/components/catalog/add-to-cart-button';
+import { Badge } from '@/components/ui/feedback';
+import type { AppLanguage } from '@/i18n/config';
+import { localized, money } from '@/lib/localized';
+import { calculateDiscountPercent, cn } from '@/lib/utils';
+import type { Product } from '@/types';
+
+function primaryImage(product: Product): string | null {
+  const images = product.product_images ?? [];
+  const primary = images.find((image) => image.is_primary) ?? images[0];
+  return primary?.url ?? null;
+}
+
+export function ProductCard({
+  product,
+  language,
+  className,
+}: {
+  product: Product;
+  language: AppLanguage;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const name = localized(language, product.name_id, product.name_en);
+  const image = primaryImage(product);
+  const imageCount = product.product_images?.length ?? 0;
+  const discount = calculateDiscountPercent(product.price, product.compare_at_price);
+  const isOutOfStock = product.stock <= 0;
+
+  function handleCardClick(event: React.MouseEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    // Links and the add-to-cart button handle their own clicks.
+    if (target.closest('a,button')) return;
+    router.push(`/products/${product.slug}`);
+  }
+
+  return (
+    <article
+      onClick={handleCardClick}
+      className={cn(
+        'group flex h-full cursor-pointer flex-col overflow-hidden rounded-lg border border-border bg-card shadow-soft transition-shadow hover:shadow-lift',
+        className,
+      )}
+    >
+      <Link
+        href={`/products/${product.slug}`}
+        className="relative block aspect-square overflow-hidden bg-muted"
+      >
+        {image ? (
+          <Image
+            src={image}
+            alt={name}
+            fill
+            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          <span className="grid h-full place-items-center text-muted-foreground">
+            <Package className="h-10 w-10" aria-hidden="true" />
+          </span>
+        )}
+        {discount > 0 ? (
+          <span className="absolute left-2 top-2">
+            <Badge variant="destructive">{t('products.discountBadge', { percent: discount })}</Badge>
+          </span>
+        ) : null}
+        {imageCount > 1 ? (
+          <span
+            aria-hidden="true"
+            className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-foreground/70 px-2 py-1 text-[10px] font-medium text-background backdrop-blur"
+          >
+            <Images className="h-3 w-3" aria-hidden="true" />
+            {imageCount}
+          </span>
+        ) : null}
+      </Link>
+
+      <div className="flex flex-1 flex-col gap-2 p-4">
+        {product.brand ? (
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {product.brand}
+          </p>
+        ) : null}
+
+        <h3 className="line-clamp-2 text-sm font-semibold leading-snug">
+          <Link href={`/products/${product.slug}`} className="hover:text-primary">
+            {name}
+          </Link>
+        </h3>
+
+        <div className="mt-auto space-y-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-base font-semibold text-primary">
+              {money(language, product.price)}
+            </span>
+            <span className="text-xs text-muted-foreground">/ {t(`units.${product.unit}`)}</span>
+            {product.compare_at_price && product.compare_at_price > product.price ? (
+              <span className="text-xs text-muted-foreground line-through">
+                {money(language, product.compare_at_price)}
+              </span>
+            ) : null}
+          </div>
+
+          {isOutOfStock ? (
+            <p className="text-xs font-medium text-destructive">{t('products.outOfStock')}</p>
+          ) : product.stock <= 10 ? (
+            <p className="text-xs font-medium text-warning-foreground dark:text-warning">
+              {t('products.onlyLeft', { count: product.stock })}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t('products.inStock')}</p>
+          )}
+
+          <AddToCartButton
+            productId={product.id}
+            stock={product.stock}
+            minOrder={product.min_order}
+            size="sm"
+            variant="outline"
+            fullWidth
+          />
+        </div>
+      </div>
+    </article>
+  );
+}
