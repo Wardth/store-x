@@ -47,3 +47,6 @@ tmp-*.log
 tmp-*.err
 tmp-procs*.txt
 tmp-edge-procs*.txt
+
+# Stray Windows redirect file (created by `2>nul` in bash)
+nul
