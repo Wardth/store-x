@@ -30,7 +30,8 @@ export const metadata: Metadata = {
     'besi beton',
     'keramik',
     'cat',
-    'bangun jaya',
+    storeConfig.name.toLowerCase(),
+    storeConfig.slug.replace('-', ' '),
   ],
   authors: [{ name: storeConfig.legalName }],
   openGraph: {

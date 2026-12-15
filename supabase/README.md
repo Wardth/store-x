@@ -1,4 +1,4 @@
-# Supabase — Bangun Jaya
+# Supabase — UD. SINAR DEBORA
 
 Semua akses database dilakukan dari server Next.js memakai **service-role key**
 (`src/lib/supabase/server.ts`). Katalog publik juga bisa dibaca dengan anon key

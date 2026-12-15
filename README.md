@@ -1,4 +1,4 @@
-# Bangun Jaya
+# UD. SINAR DEBORA
 
 Toko bangunan online (building materials e-commerce) untuk pasar Indonesia:
 katalog produk, keranjang, checkout dengan promo, pembayaran Midtrans Snap,
@@ -7,6 +7,13 @@ dan riwayat pesanan — dua bahasa (Bahasa Indonesia / English) dengan harga Rup
 Dibangun dengan **Next.js 14 App Router**, **TypeScript strict**, **Tailwind CSS**,
 **Supabase** (Postgres + Storage) dan **Midtrans Snap**. Tanpa Supabase Auth:
 login pembeli memakai OTP SMS + cookie sesi HttpOnly bertanda HMAC.
+
+## Identitas toko
+
+Nama toko, alamat, nomor telepon/WhatsApp, email, jam operasional, dan rekening
+bank diatur terpusat di [`src/config/store-config.ts`](src/config/store-config.ts).
+Ubah nilai di file tersebut dan seluruh tampilan (navbar, footer, metadata, pesan
+OTP, instruksi pembayaran) otomatis mengikuti.
 
 ## Menjalankan secara lokal
 

@@ -34,10 +34,10 @@ async function dispatchOtpSms(phone: string, code: string): Promise<boolean> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        app: 'bangun-jaya',
+        app: storeConfig.slug,
         phone,
         code,
-        message: `Kode verifikasi Bangun Jaya Anda: ${code}. Berlaku ${Math.round(
+        message: `Kode verifikasi ${storeConfig.name} Anda: ${code}. Berlaku ${Math.round(
           storeConfig.otp.ttlSeconds / 60,
         )} menit. Jangan bagikan kode ini.`,
       }),

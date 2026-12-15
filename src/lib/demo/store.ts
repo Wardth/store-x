@@ -90,7 +90,7 @@ interface DemoState {
   orderSequence: number;
 }
 
-const globalForDemo = globalThis as typeof globalThis & { __bangunJayaDemo?: DemoState };
+const globalForDemo = globalThis as typeof globalThis & { __sinarDeboraDemo?: DemoState };
 
 function createState(): DemoState {
   return {
@@ -116,13 +116,13 @@ function createState(): DemoState {
 }
 
 function db(): DemoState {
-  if (!globalForDemo.__bangunJayaDemo) {
-    globalForDemo.__bangunJayaDemo = createState();
+  if (!globalForDemo.__sinarDeboraDemo) {
+    globalForDemo.__sinarDeboraDemo = createState();
   }
 
   // Hot reload can keep an older globalThis state alive after switching
   // branches. Backfill new collections instead of crashing on `undefined`.
-  const state = globalForDemo.__bangunJayaDemo;
+  const state = globalForDemo.__sinarDeboraDemo;
   if (!state.shippingVehicles) {
     state.shippingVehicles = new Map(
       DEMO_SHIPPING_VEHICLES.map((vehicle) => [vehicle.id, { ...vehicle }]),

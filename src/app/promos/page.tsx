@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/common/page-header';
 import { PromoCard } from '@/components/promo/promo-card';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
+import { storeConfig } from '@/config/store-config';
 import { getServerT } from '@/i18n/server';
 import { getRequestLanguage } from '@/lib/language';
 import { getActivePromos } from '@/services/promo.service';
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Promo Aktif',
-  description: 'Kumpulan kode promo Bangun Jaya yang sedang berlaku.',
+  description: `Kumpulan kode promo ${storeConfig.name} yang sedang berlaku.`,
 };
 
 export default async function PromosPage() {

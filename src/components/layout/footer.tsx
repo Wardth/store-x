@@ -44,7 +44,8 @@ export function Footer({ labels }: FooterProps) {
           </Link>
           <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{labels.aboutDesc}</p>
           <p className="mt-4 text-xs text-muted-foreground">
-            {storeConfig.legalName} · {storeConfig.email}
+            {storeConfig.legalName}
+            {storeConfig.email ? ` · ${storeConfig.email}` : null}
           </p>
         </div>
 
@@ -110,7 +111,14 @@ export function Footer({ labels }: FooterProps) {
           <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
             <li className="flex gap-2">
               <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{storeConfig.address}</span>
+              <a
+                href={storeConfig.mapsUrl}
+                className="hover:text-foreground"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {storeConfig.address}
+              </a>
             </li>
             <li>
               <a
@@ -123,14 +131,26 @@ export function Footer({ labels }: FooterProps) {
                 {labels.whatsapp} {storeConfig.whatsappDisplay}
               </a>
             </li>
-            <li className="flex items-center gap-2">
-              <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {storeConfig.whatsappDisplay}
+            <li>
+              <a
+                href={`tel:${storeConfig.phone}`}
+                className="flex items-center gap-2 hover:text-foreground"
+              >
+                <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {storeConfig.phone}
+              </a>
             </li>
-            <li className="flex items-center gap-2">
-              <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {storeConfig.email}
-            </li>
+            {storeConfig.email ? (
+              <li>
+                <a
+                  href={`mailto:${storeConfig.email}`}
+                  className="flex items-center gap-2 hover:text-foreground"
+                >
+                  <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {storeConfig.email}
+                </a>
+              </li>
+            ) : null}
             <li className="text-xs">
               {labels.hours}: {storeConfig.openingHours}
             </li>

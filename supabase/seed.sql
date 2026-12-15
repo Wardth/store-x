@@ -1,5 +1,5 @@
 -- =============================================================================
--- Bangun Jaya — seed data (development / demo)
+-- UD. SINAR DEBORA — seed data (development / demo)
 -- -----------------------------------------------------------------------------
 -- Applied by `supabase db reset`. Idempotent: safe to run more than once.
 -- Product images are intentionally omitted — next.config.mjs only whitelists
@@ -163,7 +163,7 @@ values
     'Cimangkok Masonry Sand 1 m3',
     'Pasir pasang berkualitas dengan kadar lumpur rendah, ideal untuk plesteran dan pasangan bata.',
     'Quality masonry sand with low silt content, ideal for plastering and brickwork.',
-    385000, null, 'm3', 60, 1, 'Bangun Jaya', true, false, 45
+    385000, null, 'm3', 60, 1, 'UD. SINAR DEBORA', true, false, 45
   ),
   (
     (select id from public.categories where slug = 'pasir-batu'),
@@ -173,7 +173,7 @@ values
     'Split River Stone 1 m3',
     'Batu kali belah ukuran 10-20 cm untuk pondasi menerus dan penahan tanah.',
     'River stone, 10-20 cm, for strip foundations and retaining walls.',
-    420000, null, 'm3', 48, 1, 'Bangun Jaya', true, false, 31
+    420000, null, 'm3', 48, 1, 'UD. SINAR DEBORA', true, false, 31
   )
 on conflict (slug) do nothing;
 
@@ -192,7 +192,7 @@ values
     'Jumbo Pressed Red Brick',
     'Bata merah press ukuran jumbo dengan dimensi seragam sehingga menghemat mortar pasangan.',
     'Jumbo pressed red brick with uniform dimensions to reduce mortar usage.',
-    1400, 1600, 'buah', 8000, 100, 'Bangun Jaya', true, false, 5400
+    1400, 1600, 'buah', 8000, 100, 'UD. SINAR DEBORA', true, false, 5400
   ),
   (
     (select id from public.categories where slug = 'bata-blok'),
@@ -202,7 +202,7 @@ values
     'Cement Block 40 x 20 x 10 cm',
     'Batako press mesin ukuran 40 x 20 x 10 cm, kuat dan presisi untuk dinding non-struktural.',
     'Machine-pressed cement block, 40 x 20 x 10 cm, strong and precise for non-structural walls.',
-    4200, null, 'buah', 2400, 50, 'Bangun Jaya', true, false, 1860
+    4200, null, 'buah', 2400, 50, 'UD. SINAR DEBORA', true, false, 1860
   ),
   (
     (select id from public.categories where slug = 'bata-blok'),

@@ -3,14 +3,23 @@
  * Only NON-SECRET values belong here. Secrets live in `.env.local`.
  */
 export const storeConfig = {
-  name: 'Bangun Jaya',
-  legalName: 'CV Bangun Jaya Material',
+  /** Display name used across the UI, metadata and notifications. */
+  name: 'UD. SINAR DEBORA',
+  legalName: 'UD. SINAR DEBORA',
+  /** Short slug for internal identifiers (webhook payloads, client headers). */
+  slug: 'sinar-debora',
   taglineKey: 'home.heroSubtitle',
-  whatsapp: '6281200000000',
-  whatsappDisplay: '+62 812-0000-0000',
-  email: 'halo@bangunjaya.co.id',
-  address: 'Jl. Raya Konstruksi No. 88, Kel. Sukamaju, Kec. Cilandak, Jakarta Selatan 12430',
-  mapsUrl: 'https://maps.google.com/?q=Jl.+Raya+Konstruksi+No.+88+Jakarta',
+  /** Canonical WhatsApp number in 628xxx form for wa.me links. */
+  whatsapp: '628126265239',
+  /** Phone number as shown to buyers. */
+  phone: '08126265239',
+  whatsappDisplay: '08126265239',
+  /** Optional — leave empty to hide the email row in the footer. */
+  email: '',
+  address:
+    'Jl. Sisingamangaraja No.25, Pancuran Gerobak, Sibolga Kota, Kota Sibolga, Sumatera Utara 22513',
+  mapsUrl:
+    'https://maps.google.com/?q=Jl.+Sisingamangaraja+No.25%2C+Pancuran+Gerobak%2C+Sibolga+Kota%2C+Kota+Sibolga%2C+Sumatera+Utara+22513',
   openingHours: 'Senin - Sabtu, 07.00 - 18.00 WIB',
   socials: {
     instagram: 'https://instagram.com/',
@@ -50,7 +59,7 @@ export const storeConfig = {
     {
       bank: 'BCA',
       accountNumber: '0000000000',
-      accountName: 'CV Bangun Jaya Material',
+      accountName: 'UD. SINAR DEBORA',
     },
   ],
   features: {

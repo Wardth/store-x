@@ -1,3 +1,4 @@
+import { storeConfig } from '@/config/store-config';
 import { demoProductGallery, type DemoGallerySpec } from '@/lib/demo/dummy-images';
 import type { Category, Product, PromoCode, ShippingVehicle } from '@/types';
 
@@ -236,7 +237,7 @@ export const DEMO_PRODUCTS: Product[] = [
     unit: 'm3',
     stock: 60,
     min_order: 1,
-    brand: 'Bangun Jaya',
+    brand: storeConfig.name,
     is_active: true,
     is_featured: false,
     sold_count: 45,
@@ -256,7 +257,7 @@ export const DEMO_PRODUCTS: Product[] = [
     unit: 'm3',
     stock: 48,
     min_order: 1,
-    brand: 'Bangun Jaya',
+    brand: storeConfig.name,
     is_active: true,
     is_featured: false,
     sold_count: 31,
@@ -277,7 +278,7 @@ export const DEMO_PRODUCTS: Product[] = [
     unit: 'buah',
     stock: 8000,
     min_order: 100,
-    brand: 'Bangun Jaya',
+    brand: storeConfig.name,
     is_active: true,
     is_featured: false,
     sold_count: 5400,
@@ -299,7 +300,7 @@ export const DEMO_PRODUCTS: Product[] = [
     unit: 'buah',
     stock: 2400,
     min_order: 50,
-    brand: 'Bangun Jaya',
+    brand: storeConfig.name,
     is_active: true,
     is_featured: false,
     sold_count: 1860,

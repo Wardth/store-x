@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
+import { storeConfig } from '@/config/store-config';
 import { getServerEnv, tryGetServerEnv } from '@/lib/env';
 import { isDemoMode } from '@/lib/demo/mode';
 
@@ -22,7 +23,7 @@ export function getSupabaseAdmin(): SupabaseClient {
   const env = getServerEnv();
   adminClient = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { 'X-Client-Info': 'bangun-jaya/server' } },
+    global: { headers: { 'X-Client-Info': `${storeConfig.slug}/server` } },
   });
   return adminClient;
 }
@@ -37,7 +38,7 @@ export function tryGetSupabaseAdmin(): SupabaseClient | null {
   if (adminClient) return adminClient;
   adminClient = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { 'X-Client-Info': 'bangun-jaya/server' } },
+    global: { headers: { 'X-Client-Info': `${storeConfig.slug}/server` } },
   });
   return adminClient;
 }
