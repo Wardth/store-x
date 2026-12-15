@@ -4,10 +4,11 @@ import { Images, Package } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AddToCartButton } from '@/components/catalog/add-to-cart-button';
-import { Badge } from '@/components/ui/feedback';
+import { Badge, Skeleton } from '@/components/ui/feedback';
 import type { AppLanguage } from '@/i18n/config';
 import { localized, money } from '@/lib/localized';
 import { calculateDiscountPercent, cn } from '@/lib/utils';
@@ -30,11 +31,26 @@ export function ProductCard({
 }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
   const name = localized(language, product.name_id, product.name_en);
   const image = primaryImage(product);
   const imageCount = product.product_images?.length ?? 0;
   const discount = calculateDiscountPercent(product.price, product.compare_at_price);
   const isOutOfStock = product.stock <= 0;
+
+  useEffect(() => {
+    setImageLoaded(false);
+    setImageFailed(false);
+
+    // Cached images can finish loading before hydration, so onLoad may not fire.
+    const node = imageRef.current;
+    if (node?.complete) {
+      if (node.naturalWidth > 0) setImageLoaded(true);
+      else setImageFailed(true);
+    }
+  }, [image]);
 
   function handleCardClick(event: React.MouseEvent<HTMLElement>) {
     const target = event.target as HTMLElement;
@@ -55,14 +71,23 @@ export function ProductCard({
         href={`/products/${product.slug}`}
         className="relative block aspect-square overflow-hidden bg-muted"
       >
-        {image ? (
-          <Image
-            src={image}
-            alt={name}
-            fill
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            className="object-cover transition-transform duration-300 group-hover:scale-105"
-          />
+        {image && !imageFailed ? (
+          <>
+            {!imageLoaded ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
+            <Image
+              ref={imageRef}
+              src={image}
+              alt={name}
+              fill
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+              onLoad={() => setImageLoaded(true)}
+              onError={() => setImageFailed(true)}
+              className={cn(
+                'object-cover transition-[transform,opacity] duration-300 group-hover:scale-105',
+                imageLoaded ? 'opacity-100' : 'opacity-0',
+              )}
+            />
+          </>
         ) : (
           <span className="grid h-full place-items-center text-muted-foreground">
             <Package className="h-10 w-10" aria-hidden="true" />

@@ -2,6 +2,8 @@
 
 import { Search, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -10,6 +12,7 @@ import { localized } from '@/lib/localized';
 import type { Category } from '@/types';
 
 const SORT_VALUES = ['newest', 'price_asc', 'price_desc', 'popular', 'name_asc'] as const;
+const FILTER_FIELDS = ['q', 'category', 'sort', 'min', 'max'] as const;
 
 export interface ProductFilterValues {
   q?: string;
@@ -28,12 +31,32 @@ export function ProductFilters({
   values: ProductFilterValues;
 }) {
   const { t, i18n } = useTranslation();
+  const router = useRouter();
   const language = i18n.language === 'en-US' ? 'en-US' : 'id-ID';
+
+  // Client-side navigation keeps filters snappy (no full page reload); the form
+  // action/method still work as a no-JavaScript fallback.
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const params = new URLSearchParams();
+
+    for (const field of FILTER_FIELDS) {
+      const value = String(formData.get(field) ?? '').trim();
+      if (!value) continue;
+      if (field === 'sort' && value === 'newest') continue;
+      params.set(field, value);
+    }
+
+    const query = params.toString();
+    router.push(query ? `/products?${query}` : '/products');
+  }
 
   return (
     <form
       action="/products"
       method="get"
+      onSubmit={handleSubmit}
       className="surface-card space-y-4 p-4 sm:p-5"
       role="search"
     >

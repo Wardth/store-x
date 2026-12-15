@@ -2,9 +2,10 @@
 
 import { ChevronLeft, ChevronRight, Package } from 'lucide-react';
 import Image from 'next/image';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Skeleton } from '@/components/ui/feedback';
 import { cn } from '@/lib/utils';
 
 export interface GalleryImage {
@@ -16,14 +17,32 @@ export interface GalleryImage {
 export function ProductGallery({ images, name }: { images: GalleryImage[]; name: string }) {
   const { t } = useTranslation();
   const [activeId, setActiveId] = useState(images[0]?.id ?? '');
+  const [loadedIds, setLoadedIds] = useState<Record<string, boolean>>({});
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const activeImageRef = useRef<HTMLImageElement>(null);
 
   const activeIndex = Math.max(
     0,
     images.findIndex((image) => image.id === activeId),
   );
   const active = images[activeIndex] ?? images[0];
+  const activeKey = active?.id ?? '';
+  const activeLoaded = activeKey ? Boolean(loadedIds[activeKey]) : false;
+  const activeFailed = activeKey ? Boolean(failedIds[activeKey]) : false;
   const count = images.length;
+
+  useEffect(() => {
+    if (!activeKey) return;
+    // Cached images can finish loading before hydration, so onLoad may not fire.
+    const node = activeImageRef.current;
+    if (!node?.complete) return;
+    if (node.naturalWidth > 0) {
+      setLoadedIds((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: true }));
+    } else {
+      setFailedIds((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: true }));
+    }
+  }, [activeKey]);
 
   function goTo(index: number) {
     if (count === 0) return;
@@ -90,16 +109,39 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
         onTouchEnd={handleTouchEnd}
         className="group relative aspect-square w-full touch-pan-y overflow-hidden rounded-lg border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        <Image
-          key={active.id}
-          src={active.url}
-          alt={active.alt || name}
-          fill
-          priority
-          sizes="(max-width: 1024px) 100vw, 50vw"
-          draggable={false}
-          className="animate-fade-in object-cover"
-        />
+        {activeFailed ? (
+          <span className="grid h-full w-full place-items-center text-muted-foreground">
+            <Package className="h-14 w-14" aria-hidden="true" />
+          </span>
+        ) : (
+          <>
+            {!activeLoaded ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
+            <Image
+              ref={activeImageRef}
+              key={active.id}
+              src={active.url}
+              alt={active.alt || name}
+              fill
+              priority
+              sizes="(max-width: 1024px) 100vw, 50vw"
+              draggable={false}
+              onLoad={() =>
+                setLoadedIds((prev) =>
+                  prev[active.id] ? prev : { ...prev, [active.id]: true },
+                )
+              }
+              onError={() =>
+                setFailedIds((prev) =>
+                  prev[active.id] ? prev : { ...prev, [active.id]: true },
+                )
+              }
+              className={cn(
+                'object-cover transition-opacity duration-300',
+                activeLoaded ? 'animate-fade-in opacity-100' : 'opacity-0',
+              )}
+            />
+          </>
+        )}
 
         {count > 1 ? (
           <>

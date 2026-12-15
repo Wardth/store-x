@@ -64,6 +64,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
       <div className="grid gap-8 lg:grid-cols-[280px_1fr]">
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <ProductFilters
+            key={`${firstValue(searchParams.q) ?? ''}|${firstValue(searchParams.category) ?? ''}|${query.sort}|${firstValue(searchParams.min) ?? ''}|${firstValue(searchParams.max) ?? ''}`}
             categories={categories}
             values={{
               q: firstValue(searchParams.q),

@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
+import { Suspense } from 'react';
 
 import './globals.css';
 
 import { LoginGate } from '@/components/auth/login-gate';
 import { Footer } from '@/components/layout/footer';
 import { Navbar } from '@/components/layout/navbar';
+import { RouteProgress } from '@/components/layout/route-progress';
 import { Providers } from '@/components/providers';
 import { storeConfig } from '@/config/store-config';
 import { getServerT } from '@/i18n/server';
@@ -70,6 +72,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={language} dir="ltr" suppressHydrationWarning>
       <body className="flex min-h-dvh flex-col">
         <Providers language={language} initialUser={session?.user ?? null}>
+          <Suspense fallback={null}>
+            <RouteProgress />
+          </Suspense>
           <Navbar initialCartCount={cartCount} />
           <main id="main-content" className="flex-1">
             {children}
