@@ -105,6 +105,21 @@ on conflict (id) do update set
   updated_at = now();
 
 -- -----------------------------------------------------------------------------
+-- Delivery settings & time slots (managed from /admin/shipping)
+-- -----------------------------------------------------------------------------
+insert into public.delivery_settings (id, is_enabled)
+values (true, true)
+on conflict (id) do nothing;
+
+insert into public.delivery_time_slots (time_of_day, sort_order, is_active)
+values
+  ('08:00', 1, true),
+  ('10:00', 2, true),
+  ('13:00', 3, true),
+  ('16:00', 4, true)
+on conflict (time_of_day) do nothing;
+
+-- -----------------------------------------------------------------------------
 -- Products
 -- Prices are whole IDR rupiah to match storeConfig.currency.
 -- -----------------------------------------------------------------------------

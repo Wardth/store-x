@@ -1,7 +1,14 @@
+import type { SupabaseClient, User } from '@supabase/supabase-js';
+
 import { storeConfig } from '@/config/store-config';
-import { isAdminPhone } from '@/lib/admin';
+import { isAdminEmail, isAdminPhone } from '@/lib/admin';
 import { isDemoMode } from '@/lib/demo/mode';
-import { demoRequestOtp, demoSetProfileRole, demoVerifyOtp } from '@/lib/demo/store';
+import {
+  demoLoginWithEmail,
+  demoRequestOtp,
+  demoSetProfileRole,
+  demoVerifyOtp,
+} from '@/lib/demo/store';
 import { getServerEnv } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { generateNumericCode, hmacHex, safeCompare } from '@/lib/security';
@@ -23,6 +30,81 @@ interface OtpRow {
 
 function hashOtpCode(phone: string, code: string): string {
   return hmacHex(`otp:${phone}:${code}`);
+}
+
+function mapSessionUser(profile: Profile): SessionUser {
+  return {
+    id: profile.id,
+    fullName: profile.full_name,
+    phone: profile.phone ?? null,
+    email: profile.email ?? null,
+    role: profile.role,
+  };
+}
+
+/**
+ * Finds an existing Supabase Auth user by email. The Admin API has no
+ * get-by-email endpoint, so paginate through listUsers (the store has a small
+ * user base; this is only called when createUser reports a duplicate).
+ */
+async function findAuthUserByEmail(admin: SupabaseClient, email: string): Promise<User | null> {
+  const perPage = 1000;
+
+  for (let page = 1; page <= 20; page += 1) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+    if (error) throw new AppError('server_config', { message: error.message });
+
+    const users = data?.users ?? [];
+    const found = users.find((user) => user.email?.trim().toLowerCase() === email);
+    if (found) return found;
+    if (users.length < perPage) break;
+  }
+
+  return null;
+}
+
+/**
+ * Creates the Supabase Auth account for an email sign-in. `email_confirm: true`
+ * marks the address verified immediately, so GoTrue never sends a confirmation
+ * code/email — matching the popup's passwordless, code-free flow.
+ */
+async function ensureAuthUser(
+  admin: SupabaseClient,
+  email: string,
+  fullName: string,
+): Promise<User> {
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: { full_name: fullName },
+  });
+
+  if (!error && data.user) return data.user;
+
+  const message = error?.message ?? 'unknown';
+  const alreadyExists =
+    error?.status === 422 ||
+    error?.code === 'email_exists' ||
+    /already|registered|exists/i.test(message);
+
+  if (alreadyExists) {
+    const existing = await findAuthUserByEmail(admin, email);
+    if (existing) {
+      if (fullName && existing.user_metadata?.full_name !== fullName) {
+        try {
+          await admin.auth.admin.updateUserById(existing.id, {
+            user_metadata: { ...(existing.user_metadata ?? {}), full_name: fullName },
+          });
+        } catch {
+          // Metadata refresh is best-effort; the profile keeps the display name.
+        }
+      }
+      return existing;
+    }
+  }
+
+  console.error('[auth] ensureAuthUser failed:', message);
+  throw new AppError('server_config', { message });
 }
 
 async function dispatchOtpSms(phone: string, code: string): Promise<boolean> {
@@ -149,7 +231,9 @@ export async function verifyOtp(
     const demoProfile = demoVerifyOtp(phone, code);
     // Phone numbers listed in ADMIN_PHONES become store owners on sign-in.
     const profile =
-      isAdminPhone(demoProfile.phone) && demoProfile.role !== 'owner'
+      Boolean(demoProfile.phone) &&
+      isAdminPhone(demoProfile.phone as string) &&
+      demoProfile.role !== 'owner'
         ? demoSetProfileRole(demoProfile.id, 'owner')
         : demoProfile;
     const demoSession = await createSession(profile.id, meta);
@@ -157,12 +241,7 @@ export async function verifyOtp(
     return {
       token: demoSession.token,
       maxAgeSeconds: demoSession.maxAgeSeconds,
-      user: {
-        id: profile.id,
-        fullName: profile.full_name,
-        phone: profile.phone,
-        role: profile.role,
-      },
+      user: mapSessionUser(profile),
     };
   }
 
@@ -222,7 +301,7 @@ export async function verifyOtp(
   }
 
   // Phone numbers listed in ADMIN_PHONES become store owners on sign-in.
-  if (isAdminPhone(profile.phone) && profile.role !== 'owner') {
+  if (profile.phone && isAdminPhone(profile.phone) && profile.role !== 'owner') {
     const { data: promoted } = await admin
       .from('profiles')
       .update({ role: 'owner' })
@@ -237,11 +316,142 @@ export async function verifyOtp(
   return {
     token: session.token,
     maxAgeSeconds: session.maxAgeSeconds,
-    user: {
-      id: profile.id,
-      fullName: profile.full_name,
-      phone: profile.phone,
-      role: profile.role,
-    },
+    user: mapSessionUser(profile),
+  };
+}
+
+export interface EmailLoginResult {
+  token: string;
+  maxAgeSeconds: number;
+  user: SessionUser;
+}
+
+/**
+ * Email sign-up/sign-in for the popup: name + email only, no OTP/confirmation.
+ *
+ * A new email is registered as a `customer`: the Supabase Auth account is created
+ * with `email_confirm: true` (no email is sent) and mirrored into `public.profiles`.
+ * An email that already belongs to a customer profile is rejected with
+ * `email_in_use`; only owner profiles created manually in the database may sign in
+ * again to manage the store. The existing HMAC session cookie keeps every protected
+ * route unchanged.
+ *
+ * Note: because there is no verification step, anyone who knows an owner email can
+ * sign in as that address. Enable a verification method before exposing sensitive
+ * owner data publicly.
+ */
+export async function loginWithEmail(
+  fullName: string,
+  email: string,
+  meta: { ip?: string; userAgent?: string },
+): Promise<EmailLoginResult> {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  if (isDemoMode()) {
+    // In DEMO_MODE there is no database to seed manually, so ADMIN_EMAILS acts
+    // as the list of demo owner accounts.
+    const profile = demoLoginWithEmail(fullName, normalizedEmail, isAdminEmail(normalizedEmail));
+    const demoSession = await createSession(profile.id, meta);
+    return {
+      token: demoSession.token,
+      maxAgeSeconds: demoSession.maxAgeSeconds,
+      user: mapSessionUser(profile),
+    };
+  }
+
+  const admin = getSupabaseAdmin();
+
+  const { data: existingRow, error: lookupError } = await admin
+    .from('profiles')
+    .select('*')
+    .eq('email', normalizedEmail)
+    .maybeSingle();
+
+  if (lookupError) {
+    throw new AppError('server_config', { message: lookupError.message });
+  }
+
+  let profile = asRow<Profile>(existingRow);
+
+  if (profile) {
+    // Only the owner/admin account (created manually in the database) may sign in
+    // again. Existing customer emails are rejected as already used.
+    if (profile.role !== 'owner') throw new AppError('email_in_use');
+
+    // Keep the display name entered in the popup in sync with the profile.
+    if (fullName && profile.full_name !== fullName) {
+      const { data: renamed } = await admin
+        .from('profiles')
+        .update({ full_name: fullName })
+        .eq('id', profile.id)
+        .select('*')
+        .maybeSingle();
+      if (renamed) profile = renamed as Profile;
+    }
+
+    // Backfill the Supabase Auth link for owners inserted manually into the DB.
+    if (!profile.auth_user_id) {
+      try {
+        const authUser = await ensureAuthUser(admin, normalizedEmail, profile.full_name);
+        const { data: linked } = await admin
+          .from('profiles')
+          .update({ auth_user_id: authUser.id })
+          .eq('id', profile.id)
+          .select('*')
+          .maybeSingle();
+        if (linked) profile = linked as Profile;
+      } catch (error) {
+        console.error(
+          '[auth] linking Supabase Auth user failed:',
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
+  } else {
+    const authUser = await ensureAuthUser(admin, normalizedEmail, fullName);
+    const { data: created, error: insertError } = await admin
+      .from('profiles')
+      .insert({
+        id: authUser.id,
+        full_name: fullName,
+        phone: null,
+        email: normalizedEmail,
+        auth_user_id: authUser.id,
+        role: 'customer',
+      })
+      .select('*')
+      .single();
+
+    if (insertError) {
+      if (insertError.code === '23505') {
+        // Concurrent registration: another request created the profile first.
+        const { data: raced } = await admin
+          .from('profiles')
+          .select('*')
+          .eq('email', normalizedEmail)
+          .maybeSingle();
+        const racedProfile = asRow<Profile>(raced);
+        if (racedProfile?.role === 'owner') {
+          profile = racedProfile;
+        } else if (racedProfile) {
+          throw new AppError('email_in_use');
+        }
+      }
+      if (!profile) {
+        throw new AppError('server_config', { message: insertError.message });
+      }
+    } else {
+      profile = created as Profile;
+    }
+  }
+
+  if (!profile) throw new AppError('server_config');
+
+  const session = await createSession(profile.id, meta);
+
+  return {
+    token: session.token,
+    maxAgeSeconds: session.maxAgeSeconds,
+    user: mapSessionUser(profile),
   };
 }

@@ -14,6 +14,7 @@ import {
 import { cancelMidtransTransaction } from '@/lib/midtrans';
 import { asRow, asRows } from '@/lib/rows';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
+import { assertDeliverySelection } from '@/services/shipping.service';
 import type { Order } from '@/types';
 
 interface PlaceOrderRow {
@@ -31,6 +32,8 @@ export interface PlaceOrderInput {
   promoCode?: string | null;
   notes?: string | null;
   shippingVehicleId?: string | null;
+  deliveryDate?: string | null;
+  deliveryTime?: string | null;
 }
 
 const PROMO_MESSAGE_KEYS: Record<string, string> = {
@@ -58,6 +61,15 @@ function mapOrderError(message: string): AppError {
   if (normalized.includes('shipping_vehicle_unavailable') || normalized.includes('shipping_unavailable')) {
     return new AppError('invalid_request', { messageKey: 'errors.shippingUnavailable' });
   }
+  if (normalized.includes('delivery_disabled')) {
+    return new AppError('invalid_request', { messageKey: 'errors.deliveryDisabled' });
+  }
+  if (normalized.includes('delivery_time_required')) {
+    return new AppError('invalid_request', { messageKey: 'errors.deliveryTimeRequired' });
+  }
+  if (normalized.includes('delivery_time_unavailable')) {
+    return new AppError('invalid_request', { messageKey: 'errors.deliveryTimeUnavailable' });
+  }
 
   if (normalized.includes('promo_')) {
     const key = normalized.match(/promo_[a-z_]+/)?.[0] ?? '';
@@ -70,6 +82,8 @@ function mapOrderError(message: string): AppError {
 }
 
 export async function createOrder(input: PlaceOrderInput): Promise<Order> {
+  await assertDeliverySelection(input.deliveryDate, input.deliveryTime);
+
   if (isDemoMode()) return demoPlaceOrder(input);
 
   const admin = getSupabaseAdmin();
@@ -81,6 +95,8 @@ export async function createOrder(input: PlaceOrderInput): Promise<Order> {
     p_notes: input.notes ?? null,
     p_shipping_vehicle_id: input.shippingVehicleId ?? null,
     p_free_shipping_min: storeConfig.shipping.freeShippingMin,
+    p_delivery_date: input.deliveryDate ?? null,
+    p_delivery_time: input.deliveryTime ?? null,
   });
 
   if (error) {
@@ -195,7 +211,7 @@ export async function listAdminOrders(
 
   const { data, error, count } = await admin
     .from('orders')
-    .select('*, order_items(*), profile:profiles(full_name, phone)', { count: 'exact' })
+    .select('*, order_items(*), profile:profiles(full_name, phone, email)', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(from, from + pageSize - 1);
 

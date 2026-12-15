@@ -5,15 +5,20 @@ import type { z } from 'zod';
 
 import {
   demoAdminAddProductImage,
+  demoAdminCreateDeliveryTimeSlot,
   demoAdminCreatePromo,
   demoAdminCreateShippingVehicle,
+  demoAdminDeleteDeliveryTimeSlot,
   demoAdminListProducts,
   demoAdminListPromos,
   demoAdminRemoveProductImage,
+  demoAdminSetDeliveryEnabled,
   demoAdminSetPrimaryProductImage,
+  demoAdminUpdateDeliveryTimeSlot,
   demoAdminUpdateProduct,
   demoAdminUpdatePromo,
   demoAdminUpdateShippingVehicle,
+  demoListDeliveryTimeSlots,
   demoListShippingVehicles,
 } from '@/lib/demo/store';
 import { isDemoMode } from '@/lib/demo/mode';
@@ -35,7 +40,14 @@ import {
   adminShippingVehicleUpdateSchema,
 } from '@/lib/validation';
 import { PRODUCT_SELECT } from '@/services/catalog.service';
-import type { Product, ProductImage, PromoCode, ShippingVehicle } from '@/types';
+import type {
+  DeliverySettings,
+  DeliveryTimeSlot,
+  Product,
+  ProductImage,
+  PromoCode,
+  ShippingVehicle,
+} from '@/types';
 
 type AdminProductPatch = Omit<z.infer<typeof adminProductUpdateSchema>, 'productId'>;
 export type AdminPromoCreateInput = z.infer<typeof adminPromoCreateSchema>;
@@ -625,4 +637,137 @@ export async function updateAdminShippingVehicle(
   const vehicle = asRow<ShippingVehicle>(data);
   if (!vehicle) throw new AppError('not_found', { messageKey: 'admin.shippingNotFound' });
   return vehicle;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Delivery settings & time slots                                             */
+/* -------------------------------------------------------------------------- */
+
+export async function updateAdminDeliverySettings(isEnabled: boolean): Promise<DeliverySettings> {
+  if (isDemoMode()) return demoAdminSetDeliveryEnabled(isEnabled);
+
+  const admin = tryGetSupabaseAdmin();
+  if (!admin) throw new AppError('server_config');
+
+  const { data, error } = await admin
+    .from('delivery_settings')
+    .upsert(
+      { id: true, is_enabled: isEnabled, updated_at: new Date().toISOString() },
+      { onConflict: 'id' },
+    )
+    .select('is_enabled, updated_at')
+    .single();
+
+  if (error) writeFailed('updateAdminDeliverySettings', error);
+  const settings = asRow<DeliverySettings>(data);
+  if (!settings) throw new AppError('conflict', { messageKey: 'admin.saveFailed' });
+  return settings;
+}
+
+export async function listAdminDeliveryTimeSlots(): Promise<DeliveryTimeSlot[]> {
+  if (isDemoMode()) return demoListDeliveryTimeSlots(false);
+
+  const admin = tryGetSupabaseAdmin();
+  if (!admin) {
+    console.error('[admin] listAdminDeliveryTimeSlots skipped: Supabase is not configured.');
+    return [];
+  }
+
+  const { data, error } = await admin
+    .from('delivery_time_slots')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('time_of_day', { ascending: true });
+
+  if (error) {
+    console.error('[admin] listAdminDeliveryTimeSlots failed:', error.message);
+    throw new AppError('server_config');
+  }
+
+  return asRows<DeliveryTimeSlot>(data);
+}
+
+export async function createAdminDeliveryTimeSlot(time: string): Promise<DeliveryTimeSlot> {
+  if (isDemoMode()) return demoAdminCreateDeliveryTimeSlot(time);
+
+  const admin = tryGetSupabaseAdmin();
+  if (!admin) throw new AppError('server_config');
+
+  const existing = await listAdminDeliveryTimeSlots();
+  const nextSort = existing.reduce((max, slot) => Math.max(max, slot.sort_order), 0) + 1;
+
+  const { data, error } = await admin
+    .from('delivery_time_slots')
+    .insert({ time_of_day: time, sort_order: nextSort, is_active: true })
+    .select('*')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new AppError('conflict', { messageKey: 'admin.deliverySlotExists' });
+    }
+    writeFailed('createAdminDeliveryTimeSlot', error);
+  }
+
+  const slot = asRow<DeliveryTimeSlot>(data);
+  if (!slot) throw new AppError('conflict', { messageKey: 'admin.saveFailed' });
+  return slot;
+}
+
+export async function updateAdminDeliveryTimeSlot(input: {
+  slotId: string;
+  time?: string;
+  isActive?: boolean;
+}): Promise<DeliveryTimeSlot> {
+  if (isDemoMode()) {
+    return demoAdminUpdateDeliveryTimeSlot(input.slotId, {
+      ...(input.time !== undefined ? { timeOfDay: input.time } : {}),
+      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+    });
+  }
+
+  const admin = tryGetSupabaseAdmin();
+  if (!admin) throw new AppError('server_config');
+
+  const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (input.time !== undefined) update.time_of_day = input.time;
+  if (input.isActive !== undefined) update.is_active = input.isActive;
+
+  const { data, error } = await admin
+    .from('delivery_time_slots')
+    .update(update)
+    .eq('id', input.slotId)
+    .select('*')
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === '23505') {
+      throw new AppError('conflict', { messageKey: 'admin.deliverySlotExists' });
+    }
+    writeFailed('updateAdminDeliveryTimeSlot', error);
+  }
+
+  const slot = asRow<DeliveryTimeSlot>(data);
+  if (!slot) throw new AppError('not_found', { messageKey: 'admin.deliverySlotNotFound' });
+  return slot;
+}
+
+export async function deleteAdminDeliveryTimeSlot(slotId: string): Promise<void> {
+  if (isDemoMode()) {
+    demoAdminDeleteDeliveryTimeSlot(slotId);
+    return;
+  }
+
+  const admin = tryGetSupabaseAdmin();
+  if (!admin) throw new AppError('server_config');
+
+  const { data, error } = await admin
+    .from('delivery_time_slots')
+    .delete()
+    .eq('id', slotId)
+    .select('id')
+    .maybeSingle();
+
+  if (error) writeFailed('deleteAdminDeliveryTimeSlot', error);
+  if (!data) throw new AppError('not_found', { messageKey: 'admin.deliverySlotNotFound' });
 }

@@ -36,7 +36,8 @@ function mapProfile(profile: Profile): SessionUser {
   return {
     id: profile.id,
     fullName: profile.full_name,
-    phone: profile.phone,
+    phone: profile.phone ?? null,
+    email: profile.email ?? null,
     role: profile.role,
   };
 }
@@ -137,7 +138,7 @@ export async function getSession(): Promise<SessionContext | null> {
 
   const { data, error } = await admin
     .from('auth_sessions')
-    .select('id, profile_id, expires_at, revoked_at, profiles (id, full_name, phone, role)')
+    .select('id, profile_id, expires_at, revoked_at, profiles (id, full_name, phone, email, role)')
     .eq('token_hash', tokenHash)
     .maybeSingle<SessionRow>();
 

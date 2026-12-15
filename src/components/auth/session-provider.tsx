@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 
 import { storeConfig } from '@/config/store-config';
 import { apiFetch } from '@/lib/api-client';
+import { emitCartUpdated } from '@/lib/cart-events';
 import type { SessionUser } from '@/types';
 
 interface SessionContextValue {
@@ -74,6 +75,7 @@ export function SessionProvider({
     } finally {
       loggingOutRef.current = false;
       setIsLoggingOut(false);
+      emitCartUpdated(0);
       setUser(null);
       toast.success(t('toast.logoutSuccess'));
       router.push('/');
@@ -89,6 +91,7 @@ export function SessionProvider({
       try {
         const data = await apiFetch<{ user: SessionUser | null }>('/api/auth/session');
         if (!data.user) {
+          emitCartUpdated(0);
           setUser(null);
           toast.error(t('auth.sessionExpired'));
         }

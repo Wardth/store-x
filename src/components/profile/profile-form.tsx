@@ -78,11 +78,21 @@ export function ProfileForm({
           <FieldError message={error} />
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="phone">{t('profile.phone')}</Label>
-          <Input id="phone" value={formatPhoneInput(user.phone)} readOnly disabled />
-          <p className="text-xs text-muted-foreground">{t('profile.phoneImmutable')}</p>
-        </div>
+        {user.email ? (
+          <div className="space-y-2">
+            <Label htmlFor="email">{t('profile.email')}</Label>
+            <Input id="email" type="email" value={user.email} readOnly disabled />
+            <p className="text-xs text-muted-foreground">{t('profile.emailImmutable')}</p>
+          </div>
+        ) : null}
+
+        {user.phone ? (
+          <div className="space-y-2">
+            <Label htmlFor="phone">{t('profile.phone')}</Label>
+            <Input id="phone" value={formatPhoneInput(user.phone)} readOnly disabled />
+            <p className="text-xs text-muted-foreground">{t('profile.phoneImmutable')}</p>
+          </div>
+        ) : null}
 
         <div className="space-y-1">
           <p className="text-sm font-medium">{t('profile.role')}</p>

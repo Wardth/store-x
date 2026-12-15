@@ -30,7 +30,9 @@ export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed' | 'expired'
 export interface Profile {
   id: string;
   full_name: string;
-  phone: string;
+  phone: string | null;
+  email: string | null;
+  auth_user_id?: string | null;
   role: UserRole;
   created_at: string;
   updated_at: string;
@@ -129,10 +131,27 @@ export interface ShippingVehicle {
   updated_at: string;
 }
 
+/** Global delivery switch managed from the owner panel. */
+export interface DeliverySettings {
+  is_enabled: boolean;
+  updated_at: string;
+}
+
+/** Daily delivery hour option managed by the store owner (HH:MM, store timezone). */
+export interface DeliveryTimeSlot {
+  id: string;
+  time_of_day: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 /** Minimal buyer information embedded in owner order queries. */
 export interface OrderCustomer {
   full_name: string;
-  phone: string;
+  phone: string | null;
+  email?: string | null;
 }
 
 export interface PromoCode {
@@ -185,6 +204,9 @@ export interface Order {
   shipping_vehicle_id: string | null;
   shipping_vehicle_name_id: string | null;
   shipping_vehicle_name_en: string | null;
+  /** Delivery schedule snapshot (store-local date + HH:MM) chosen at checkout. */
+  delivery_date: string | null;
+  delivery_time: string | null;
   payment_method: string | null;
   snap_token: string | null;
   snap_redirect_url: string | null;
@@ -223,6 +245,7 @@ export interface QuoteResult {
 export interface SessionUser {
   id: string;
   fullName: string;
-  phone: string;
+  phone: string | null;
+  email: string | null;
   role: UserRole;
 }

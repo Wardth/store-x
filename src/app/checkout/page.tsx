@@ -12,7 +12,11 @@ import { getSession } from '@/lib/session';
 import { listAddresses } from '@/services/address.service';
 import { getCart } from '@/services/cart.service';
 import { quoteCart } from '@/services/promo.service';
-import { listActiveShippingVehicles } from '@/services/shipping.service';
+import {
+  getDeliverySettings,
+  listActiveDeliveryTimeSlots,
+  listActiveShippingVehicles,
+} from '@/services/shipping.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,13 +39,16 @@ export default async function CheckoutPage() {
     );
   }
 
-  const [cart, addresses, shippingVehicles] = await Promise.all([
+  const [cart, addresses, shippingVehicles, deliverySettings, deliverySlots] = await Promise.all([
     getCart(session.user.id),
     listAddresses(session.user.id),
     listActiveShippingVehicles(),
+    getDeliverySettings(),
+    listActiveDeliveryTimeSlots(),
   ]);
 
   const quote = await quoteCart(session.user.id, null, shippingVehicles[0]?.id ?? null);
+  const serverNow = new Date().toISOString();
 
   if (cart.items.length === 0) {
     return (
@@ -75,6 +82,10 @@ export default async function CheckoutPage() {
         addresses={addresses}
         initialQuote={quote}
         shippingVehicles={shippingVehicles}
+        deliveryEnabled={deliverySettings.is_enabled}
+        deliverySlots={deliverySlots}
+        serverNow={serverNow}
+        itemCount={cart.itemCount}
         language={language}
         hasItems={cart.items.length > 0}
       />

@@ -68,9 +68,12 @@
   },
   "auth": {
     "modalTitle": "Welcome to {{store}}",
-    "modalSubtitle": "Just enter your name and phone number to start shopping for building materials.",
+    "modalSubtitle": "Just enter your name and email to start shopping for building materials.",
     "nameLabel": "Full name",
     "namePlaceholder": "e.g. Budi Santoso",
+    "emailLabel": "Email address",
+    "emailPlaceholder": "name@email.com",
+    "emailHint": "Sign in with just your name and email. No confirmation code is needed.",
     "phoneLabel": "Phone number",
     "phonePlaceholder": "0812xxxxxxxx",
     "phoneHint": "Use a phone number starting with 08, without +62.",
@@ -227,6 +230,19 @@
     "shippingMethod": "Delivery vehicle",
     "shippingMethodDesc": "Choose the fleet that matches your material volume. Rates are managed by the store.",
     "shippingUpdating": "Recalculating shipping...",
+    "deliverySchedule": "Delivery schedule",
+    "deliveryScheduleDesc": "Choose an available delivery date and time. Passed hours are hidden automatically.",
+    "deliveryToday": "Today",
+    "deliveryTomorrow": "Tomorrow",
+    "noDeliverySlots": "No delivery hours are available yet.",
+    "noDeliverySlotsToday": "Today's delivery hours have passed. Please choose tomorrow.",
+    "deliveryDisabledTitle": "Delivery is currently disabled",
+    "deliveryDisabledDesc": "The store is not accepting deliveries right now. Please contact the store or try again later.",
+    "confirmTitle": "Review your details before paying",
+    "confirmDesc": "Make sure the recipient name, phone number, address, delivery schedule, and total are correct.",
+    "confirmRecipient": "Recipient details",
+    "confirmDelivery": "Delivery & schedule",
+    "confirmPay": "Confirm & continue to payment",
     "noShipping": "No delivery vehicle available",
     "noShippingDesc": "Contact the store to enable a delivery option before checking out.",
     "orderNotes": "Order notes",
@@ -284,7 +300,8 @@
     "payRefunded": "Refunded",
     "cancelSuccess": "Order cancelled.",
     "cancelFailed": "This order cannot be cancelled.",
-    "itemsCount": "{{count}} products"
+    "itemsCount": "{{count}} products",
+    "deliverySchedule": "Delivery schedule"
   },
   "profile": {
     "title": "My profile",
@@ -304,6 +321,8 @@
     "statsOrders": "Total orders",
     "statsSpent": "Total spent",
     "securityNote": "Your session is secured with an HttpOnly cookie and expires automatically after inactivity.",
+    "email": "Email",
+    "emailImmutable": "Email cannot be changed because it is linked to your account.",
     "phoneImmutable": "Phone number cannot be changed because it is linked to your order history."
   },
   "address": {
@@ -414,6 +433,8 @@
   "validation": {
     "nameMin": "Name must be at least 2 characters.",
     "nameMax": "Name must be at most 80 characters.",
+    "emailRequired": "Email is required.",
+    "emailInvalid": "Invalid email format.",
     "phoneRequired": "Phone number is required.",
     "phoneInvalid": "Invalid Indonesian phone number format.",
     "addressRequired": "Shipping address is required.",
@@ -436,7 +457,8 @@
     "promoValueInvalid": "Discount value must be a whole number of at least 1.",
     "amountInvalid": "Amount must be a whole number of 0 or more.",
     "dateInvalid": "Invalid date.",
-    "limitInvalid": "Usage limit must be a whole number of at least 1."
+    "limitInvalid": "Usage limit must be a whole number of at least 1.",
+    "timeInvalid": "Invalid time. Use the HH:MM format."
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",
@@ -465,10 +487,14 @@
     "network": "Connection problem. Check your network.",
     "productNotFound": "Product not found.",
     "alreadyPaid": "Order has already been paid.",
+    "emailInUse": "Email is already in use.",
     "orderNotFound": "Order not found.",
     "promoInvalid": "Invalid promo code.",
     "invalidRequest": "Invalid request.",
-    "stockChanged": "Stock changed. Reload the page."
+    "stockChanged": "Stock changed. Reload the page.",
+    "deliveryDisabled": "Delivery is currently disabled by the store.",
+    "deliveryTimeRequired": "Please choose a delivery schedule first.",
+    "deliveryTimeUnavailable": "This delivery slot is no longer available. Please choose another time."
   },
   "units": {
     "sak": "sack",
@@ -497,6 +523,22 @@
     "orderCancelled": "Order cancelled.",
     "copied": "Promo code copied.",
     "languageChanged": "Language updated."
+  },
+  "pdf": {
+    "invoiceTitle": "INVOICE",
+    "orderDate": "Order date",
+    "paymentStatus": "Payment status",
+    "vehicle": "Delivery vehicle",
+    "deliverySchedule": "Delivery schedule",
+    "notes": "Notes",
+    "billTo": "Billed to",
+    "item": "Item",
+    "qty": "Qty",
+    "unitPrice": "Unit price",
+    "lineTotal": "Subtotal",
+    "returnPolicy": "Goods that have been purchased cannot be exchanged or returned.",
+    "download": "Download PDF",
+    "downloadFailed": "Could not generate the PDF. Please try again."
   },
   "admin": {
     "title": "Store Manager",
@@ -622,6 +664,28 @@
     "imageLimit": "A product can have at most {{count}} photos.",
     "imageUploadFailed": "The photo could not be uploaded. Make sure the public `products` Storage bucket exists.",
     "imageNotFound": "Photo not found.",
-    "imageHint": "JPG, PNG, WEBP, or AVIF · max {{size}} per photo · up to {{count}} photos."
+    "imageHint": "JPG, PNG, WEBP, or AVIF · max {{size}} per photo · up to {{count}} photos.",
+    "deliveryTitle": "Delivery settings",
+    "deliveryDesc": "Enable or disable delivery service for all orders.",
+    "deliveryEnabledOn": "Active",
+    "deliveryEnabledOff": "Disabled",
+    "deliveryEnabledLabel": "Allow delivery",
+    "deliveryEnabledDesc": "When disabled, buyers cannot choose delivery or place orders.",
+    "deliverySettingsSaved": "Delivery status updated.",
+    "deliverySlotsTitle": "Available delivery hours",
+    "deliverySlotsDesc": "Set the daily hours buyers can choose at checkout. Passed hours are hidden automatically.",
+    "deliverySlotTime": "Time",
+    "deliverySlotAdd": "Add hour",
+    "deliverySlotEmpty": "No delivery hours yet",
+    "deliverySlotEmptyDesc": "Add delivery hours so buyers can pick a schedule.",
+    "deliverySlotActive": "Show this hour",
+    "deliverySlotDelete": "Delete",
+    "deliverySlotDeleteConfirm": "Delete delivery hour {{time}}?",
+    "deliverySlotExists": "That delivery hour already exists.",
+    "deliverySlotNotFound": "Delivery hour not found.",
+    "deliverySlotUpdated": "Delivery hour updated.",
+    "deliverySlotDeleted": "Delivery hour deleted.",
+    "deliverySlotCreated": "Delivery hour added.",
+    "deliverySlotHint": "Hours use the store timezone (WIB) and apply every day."
   }
 }

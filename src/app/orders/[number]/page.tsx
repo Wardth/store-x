@@ -5,10 +5,12 @@ import { notFound } from 'next/navigation';
 
 import { LoginRequired } from '@/components/auth/login-required';
 import { CancelOrderButton } from '@/components/orders/cancel-order-button';
+import { DownloadOrderPdfButton } from '@/components/orders/download-order-pdf-button';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/orders/order-status-badge';
 import { Button } from '@/components/ui/button';
 import { ProductThumb } from '@/components/common/product-thumb';
 import { getServerT } from '@/i18n/server';
+import { formatDeliverySchedule } from '@/lib/delivery';
 import { getRequestLanguage } from '@/lib/language';
 import { localized, money } from '@/lib/localized';
 import { formatPhoneInput } from '@/lib/phone';
@@ -46,6 +48,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const items = order.order_items ?? [];
   const address = order.shipping_address;
   const canPay = order.status === 'pending_payment' && order.payment_status !== 'paid';
+  const deliverySchedule = formatDeliverySchedule(language, order.delivery_date, order.delivery_time);
 
   return (
     <div className="container space-y-6 py-10">
@@ -66,6 +69,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <DownloadOrderPdfButton order={order} size="sm" />
           <OrderStatusBadge status={order.status} />
           <PaymentStatusBadge status={order.payment_status} />
         </div>
@@ -149,6 +153,12 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                   {order.shipping_fee > 0 ? money(language, order.shipping_fee) : t('common.free')}
                 </dd>
               </div>
+              {deliverySchedule ? (
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="text-muted-foreground">{t('orders.deliverySchedule')}</dt>
+                  <dd className="text-right text-xs font-medium">{deliverySchedule}</dd>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between gap-3 border-t border-border pt-2 text-base font-semibold">
                 <dt>{t('common.total')}</dt>
                 <dd className="text-primary">{money(language, order.total)}</dd>

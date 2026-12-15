@@ -5,8 +5,11 @@ katalog produk, keranjang, checkout dengan promo, pembayaran Midtrans Snap,
 dan riwayat pesanan — dua bahasa (Bahasa Indonesia / English) dengan harga Rupiah.
 
 Dibangun dengan **Next.js 14 App Router**, **TypeScript strict**, **Tailwind CSS**,
-**Supabase** (Postgres + Storage) dan **Midtrans Snap**. Tanpa Supabase Auth:
-login pembeli memakai OTP SMS + cookie sesi HttpOnly bertanda HMAC.
+**Supabase** (Postgres + Storage + Auth) dan **Midtrans Snap**. Pop-up login memakai
+nama + email: email baru otomatis terdaftar sebagai customer dengan akun Supabase
+Auth yang sudah terkonfirmasi (tanpa kode konfirmasi), email customer yang sudah ada
+ditolak, sedangkan akun owner/admin didaftarkan manual di database. Sesi pembeli
+memakai cookie HttpOnly bertanda HMAC.
 
 ## Identitas toko
 
@@ -27,7 +30,7 @@ Siapkan database lebih dulu (lihat [`supabase/README.md`](supabase/README.md)):
 
 ```bash
 supabase link --project-ref <PROJECT_REF>
-supabase db push       # migrations 0001..0003
+supabase db push       # migrations 0001..0007
 psql "$DATABASE_URL" -f supabase/seed.sql   # data contoh (opsional)
 ```
 
@@ -51,13 +54,17 @@ Yang berlaku saat mode demo aktif:
 - empat produk unggulan sudah membawa 3 foto demo (SVG data URL) dari
   `src/lib/demo/dummy-images.ts`, sedangkan produk lain tetap memakai placeholder
   agar alur unggah foto owner tetap bisa diuji dari kondisi kosong;
-- login cukup dengan nama + nomor HP berformat `08xxxxxxxxxx` (tanpa `+62`);
-  karena tidak ada gateway SMS, kode OTP yang dikembalikan API langsung
-  diverifikasi otomatis sehingga pembeli tidak melihat layar input OTP; profil
-  dan keranjang dibuat otomatis pada verifikasi pertama;
+- login cukup dengan nama + email (email dinormalisasi lowercase) tanpa kode
+  konfirmasi; email baru otomatis terdaftar sebagai customer dan email customer
+  yang sudah ada ditolak dengan pesan "Email sudah dipakai". Endpoint OTP lama
+  (`/api/auth/otp/*`) tetap ada memakai kode demo `123456` bila perlu;
 - checkout meminta pembeli memilih kendaraan pengiriman (contoh: **Mobil Kecil**
-  Rp50.000 atau **Mobil Besar** Rp150.000); tarif dan status aktifnya diatur dari
-  `/admin/shipping`, dan pilihan tersebut ikut tersimpan di snapshot pesanan;
+  Rp50.000 atau **Mobil Besar** Rp150.000) dan jam pengiriman yang tersedia; tarif,
+  status aktif, dan jam harian diatur dari `/admin/shipping`, jam yang sudah lewat
+  otomatis disembunyikan, dan pilihan tersebut ikut tersimpan di snapshot pesanan;
+- sebelum membuat pesanan/pembayaran pembeli melihat pop up konfirmasi berisi nama
+  penerima, nomor HP, alamat, jadwal pengiriman, serta rincian harga; halaman
+  pembayaran dan detail pesanan menyediakan tombol **Unduh PDF** (multi-bahasa);
 - checkout tetap membuat pesanan `pending_payment`, dan halaman pembayaran
   menampilkan instruksi transfer manual karena Midtrans tidak dipanggil. Di mode
   demo, tombol **Periksa status** disimulasikan: klik pertama tetap pending,
@@ -65,12 +72,14 @@ Yang berlaku saat mode demo aktif:
 - pesanan yang sudah lunas dapat dilihat pemilik di `/admin/orders`;
 - pembatalan pesanan mengembalikan stok di state demo;
 - `getServerEnv()` tidak mewajibkan variabel Supabase maupun `AUTH_SECRET`;
-- nomor HP pemilik untuk panel `/admin` memakai `ADMIN_PHONES`; bila kosong, mode
-  demo memakai `081200000001` (kode OTP tetap `123456`).
+- akun owner untuk panel `/admin` didaftarkan manual di database pada produksi; di
+  mode demo, email pada `ADMIN_EMAILS` berfungsi sebagai owner demo (tanpa akun
+  pertama otomatis). Nomor HP lama tetap didukung lewat `ADMIN_PHONES` (fallback
+  mode demo: `081200000001`).
 
 Mode demo tidak pernah aktif otomatis di produksi. Bila kredensial backend
 kosong dan `DEMO_MODE` tidak di-set, halaman katalog tetap tampil dengan empty
-state, sedangkan alur yang butuh backend (login OTP, keranjang, checkout,
+state, sedangkan alur yang butuh backend (login email, keranjang, checkout,
 pesanan) gagal dengan log eksplisit dari `src/lib/env.ts` — tidak ada data palsu
 yang disajikan. Deployment produksi yang memang ingin demo harus menulis
 `DEMO_MODE=true` secara eksplisit.
@@ -83,7 +92,7 @@ yang disajikan. Deployment produksi yang memang ingin demo harus menulis
 | `NEXT_PUBLIC_SUPABASE_URL` | ya* | URL project Supabase |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ya* | dipakai untuk pembacaan katalog publik (RLS aktif) |
 | `SUPABASE_SERVICE_ROLE_KEY` | ya* | **server-only**, melewati RLS |
-| `AUTH_SECRET` | ya* | ≥32 karakter, untuk HMAC hash OTP & token sesi |
+| `AUTH_SECRET` | ya* | ≥32 karakter, untuk HMAC token sesi & OTP lama |
 | `AUTH_SESSION_TTL_MINUTES` | tidak | default `90`, diperpanjang selama tab aktif |
 | `AUTH_OTP_DEV_MODE` | tidak | `true` hanya di development: kode OTP dikembalikan API dan form login langsung masuk tanpa layar OTP |
 | `AUTH_OTP_SMS_WEBHOOK_URL` | tidak | webhook pengiriman SMS `{ phone, code }` |
@@ -91,7 +100,8 @@ yang disajikan. Deployment produksi yang memang ingin demo harus menulis
 | `MIDTRANS_SERVER_KEY` | tidak | bila kosong, halaman pembayaran memakai instruksi transfer manual |
 | `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY` | tidak | dipakai Snap.js di browser |
 | `MIDTRANS_IS_PRODUCTION` | tidak | `false` = sandbox |
-| `ADMIN_PHONES` | tidak | daftar nomor HP pemilik (pisah koma/spasi, `08xx`/`628xx`) yang otomatis menjadi `owner` saat login; di mode demo kosong = `081200000001` |
+| `ADMIN_PHONES` | tidak | daftar nomor HP pemilik untuk login OTP lama (pisah koma/spasi, `08xx`/`628xx`); di mode demo kosong = `081200000001` |
+| `ADMIN_EMAILS` | tidak | khusus `DEMO_MODE`: daftar email owner demo (pisah koma); di produksi owner didaftarkan manual di `public.profiles` dengan `role = 'owner'` |
 
 \* Wajib kecuali `DEMO_MODE=true`. Tanpa `AUTH_SECRET` (dan tanpa mode demo)
 aplikasi menolak melayani alur login dengan pesan yang jelas (`src/lib/env.ts`
@@ -141,9 +151,26 @@ Prinsip yang dijaga:
 
 ## Panel pemilik (owner)
 
-Nomor HP pada `ADMIN_PHONES` otomatis dipromosikan menjadi role `owner` saat
-verifikasi OTP. Pemilik melihat tautan **Kelola Toko** di navbar (dan di menu akun)
-menuju `/admin`:
+Akun owner/admin tidak dibuat lewat pop-up pendaftaran. Daftarkan manual di
+`public.profiles` dengan `role = 'owner'`, misalnya lewat Supabase SQL Editor:
+
+```sql
+insert into public.profiles (full_name, email, role)
+values ('Nama Pemilik', 'pemilik@toko.id', 'owner');
+```
+
+Jika email owner sudah terlanjur terdaftar sebagai customer dari pop-up, ubah
+role-nya:
+
+```sql
+update public.profiles set role = 'owner' where lower(email) = lower('pemilik@toko.id');
+```
+
+Saat owner masuk lewat pop-up memakai email tersebut, server menautkan akun
+Supabase Auth (`auth_user_id`) secara otomatis. Email baru dari pop-up selalu
+terdaftar sebagai `customer`; email customer yang sudah ada ditolak dengan pesan
+**Email sudah dipakai**. Nomor HP pada `ADMIN_PHONES` tetap berlaku untuk alur OTP
+lama. Pemilik melihat tautan **Kelola Toko** di navbar (dan di menu akun) menuju `/admin`:
 
 - `/admin/products` — cari produk, ubah harga, harga coret, stok, minimal order,
   status tayang, serta kelola foto produk (unggah hingga 8 foto, pilih foto utama,
@@ -155,12 +182,17 @@ menuju `/admin`:
 Semua mutasi lewat route owner-only (`/api/admin/products`,
 `/api/admin/products/images`, `/api/admin/promos`) yang memeriksa sesi `owner` dan
 origin request. Foto produk diunggah ke bucket Storage publik bernama `products`
-(maksimal 8 foto per produk, 4 MB per foto; JPG/PNG/WEBP/AVIF). Di mode demo foto
-disimpan sebagai data URL in-memory sehingga tidak memerlukan Supabase; seed demo
-juga memuat beberapa foto SVG bawaan untuk produk unggulan. Di mode demo,
-`ADMIN_PHONES` kosong berarti login dengan `081200000001` sudah cukup untuk
-membuka panel; tanpa mode demo isi variabel ini di `.env.local` lalu login ulang
-agar role diperbarui.
+(maksimal 8 foto per produk, 4 MB per foto; JPG/PNG/WEBP/AVIF); migrasi
+`0007_product_storage.sql` membuat bucket tersebut beserta policy baca publiknya.
+Baris `product_images` menyimpan URL foto yang terhubung ke produk. Di mode demo
+foto disimpan sebagai data URL in-memory sehingga tidak memerlukan Supabase; seed
+demo juga memuat beberapa foto SVG bawaan untuk produk unggulan.
+
+Login email tidak mengirim kode konfirmasi/OTP (akun Supabase Auth dibuat dengan
+`email_confirm: true`). Email customer yang sudah terdaftar tidak dapat masuk lagi,
+tetapi karena owner tetap bisa masuk tanpa verifikasi, siapa pun yang mengetahui
+email owner dapat masuk sebagai owner. Untuk produksi publik, aktifkan verifikasi
+(OTP/magic link/password) sebelum menyimpan data sensitif.
 
 Halaman detail produk menampilkan galeri: tombol panah, thumbnail, navigasi keyboard,
 dan geser (swipe) di layar sentuh. Foto dengan tanda **Utama** dipakai sebagai cover
@@ -168,14 +200,16 @@ kartu produk di beranda dan katalog.
 
 ## Alur pembeli
 
-`/` → `/products` → `/products/[slug]` → `/cart` → `/checkout` (pilih alamat +
-kendaraan pengiriman) → `/payment/[id]` (Snap atau transfer manual) → `/orders`
-→ `/orders/[number]` (termasuk pembatalan selama status masih `pending_payment`).
+`/` → `/products` → `/products/[slug]` → `/cart` → `/checkout` (pilih alamat,
+kendaraan pengiriman, jam pengiriman, lalu konfirmasi pop up) → `/payment/[id]`
+(Snap atau transfer manual, dengan unduh PDF) → `/orders` → `/orders/[number]`
+(termasuk pembatalan selama status masih `pending_payment` dan unduh PDF).
 
 Pemilik toko memakai `/admin/products`, `/admin/orders`, `/admin/shipping`, dan
-`/admin/promos`. Tab **Pengiriman** mengatur nama, tarif, urutan, dan status aktif
-kendaraan; tab **Pesanan** menampilkan semua pesanan pembeli beserta kendaraan,
-alamat, dan status pembayarannya.
+`/admin/promos`. Tab **Pengiriman** mengatur toggle pengiriman aktif/nonaktif,
+jam pengiriman harian (tambah/ubah/hapus/aktifkan), nama, tarif, urutan, dan status
+aktif kendaraan; tab **Pesanan** menampilkan semua pesanan pembeli beserta
+kendaraan, jadwal pengiriman, alamat, dan status pembayarannya.
 
 ## Midtrans (sandbox)
 
@@ -198,8 +232,9 @@ Tanpa kredensial Midtrans, checkout tetap membuat pesanan berstatus
 - [ ] `npm run check` dan `npm run test:db` bersih (lint, tsc, i18n, client boundary, SQL)
 - [ ] `npm run build` sukses
 - [ ] `DEMO_MODE` kosong/`false` (mode demo hanya untuk showcase, bukan produksi toko asli)
-- [ ] Migrasi + seed sudah diterapkan ke project Supabase produksi
+- [ ] Migrasi `0001..0007` + seed sudah diterapkan ke project Supabase produksi
 - [ ] `AUTH_OTP_DEV_MODE=false`, `AUTH_SECRET` acak ≥32 karakter
+- [ ] Akun owner sudah didaftarkan manual di `public.profiles` (`role = 'owner'`)
 - [ ] `MIDTRANS_IS_PRODUCTION=true` dan URL notifikasi terdaftar
 - [ ] RLS aktif pada semua tabel (lihat `supabase/migrations/0003_rls.sql`)
-- [ ] Bucket Storage produk dibuat dan host-nya diizinkan di `next.config.mjs`
+- [ ] Bucket Storage `products` dibuat (migrasi `0007`) dan host-nya diizinkan di `next.config.mjs`

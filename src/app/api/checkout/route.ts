@@ -37,6 +37,8 @@ export async function POST(request: Request) {
       promoCode: parsed.data.promoCode ?? null,
       notes: parsed.data.notes ?? null,
       shippingVehicleId: parsed.data.shippingVehicleId ?? null,
+      deliveryDate: parsed.data.deliveryDate ?? null,
+      deliveryTime: parsed.data.deliveryTime ?? null,
     });
 
     // A Snap failure must not fail the checkout: the order exists and can be
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
       try {
         const prepared = await prepareSnapPayment(order, {
           name: session.user.fullName,
-          phone: session.user.phone,
+          phone: session.user.phone ?? order.shipping_address.phone,
         });
         redirectUrl = prepared.snap_redirect_url ?? null;
       } catch (error) {

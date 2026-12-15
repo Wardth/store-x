@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { isDemoMode } from '@/lib/demo/mode';
+import { EMAIL_MAX_LENGTH, isValidEmail, normalizeEmail } from '@/lib/email';
 import { normalizePhone } from '@/lib/phone';
 import { sanitizeText } from '@/lib/utils';
 
@@ -24,6 +25,17 @@ export const phoneInputSchema = z
   .min(1, 'validation.phoneRequired')
   .transform((value) => normalizePhone(value))
   .refine((value): value is string => value !== null, { message: 'validation.phoneInvalid' });
+
+export const emailInputSchema = z
+  .string({ required_error: 'validation.emailRequired' })
+  .transform((value) => normalizeEmail(value))
+  .pipe(z.string().min(1, 'validation.emailRequired').max(EMAIL_MAX_LENGTH, 'validation.emailInvalid'))
+  .refine((value) => isValidEmail(value), { message: 'validation.emailInvalid' });
+
+export const requestEmailLoginSchema = z.object({
+  fullName: fullNameSchema,
+  email: emailInputSchema,
+});
 
 export const requestOtpSchema = z.object({
   fullName: fullNameSchema,
@@ -94,6 +106,14 @@ export const checkoutQuoteSchema = z.object({
   shippingVehicleId: idSchema('errors.shippingUnavailable').optional(),
 });
 
+const deliveryDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'validation.dateInvalid');
+
+const deliveryTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'validation.timeInvalid');
+
 export const checkoutSchema = z.object({
   addressId: idSchema('validation.addressRequired'),
   promoCode: optionalPromoCodeSchema,
@@ -103,6 +123,8 @@ export const checkoutSchema = z.object({
     .transform((value) => (value ? sanitizeText(value) : undefined))
     .pipe(z.string().max(500, 'validation.notesMax').optional()),
   shippingVehicleId: idSchema('errors.shippingUnavailable').optional(),
+  deliveryDate: deliveryDateSchema.optional(),
+  deliveryTime: deliveryTimeSchema.optional(),
 });
 
 /** Mirrors `public.next_order_number()`: BJ-YYYYMMDD-NNNN. */
@@ -281,7 +303,32 @@ export const adminShippingVehicleUpdateSchema = z
     { message: 'validation.required' },
   );
 
+export const adminDeliverySettingsSchema = z.object({
+  isEnabled: z.boolean(),
+});
+
+export const adminDeliverySlotCreateSchema = z.object({
+  time: deliveryTimeSchema,
+});
+
+export const adminDeliverySlotUpdateSchema = z
+  .object({
+    slotId: idSchema('errors.notFound'),
+    time: deliveryTimeSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((data) => data.time !== undefined || data.isActive !== undefined, {
+    message: 'validation.required',
+  });
+
+export const adminDeliverySlotDeleteSchema = z.object({
+  slotId: idSchema('errors.notFound'),
+});
+
+export type RequestEmailLoginInput = z.infer<typeof requestEmailLoginSchema>;
 export type RequestOtpInput = z.infer<typeof requestOtpSchema>;
 export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
 export type AddressInput = z.infer<typeof addressSchema>;
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+export type AdminDeliverySlotCreateInput = z.infer<typeof adminDeliverySlotCreateSchema>;
+export type AdminDeliverySlotUpdateInput = z.infer<typeof adminDeliverySlotUpdateSchema>;

@@ -27,6 +27,8 @@ export const storeConfig = {
   },
   currency: 'IDR',
   currencyLocale: 'id-ID',
+  /** IANA timezone used for delivery time slot availability. */
+  timezone: 'Asia/Jakarta',
   /**
    * Global free-shipping threshold. Per-vehicle rates live in the
    * `shipping_vehicles` table and are managed from `/admin/shipping`.

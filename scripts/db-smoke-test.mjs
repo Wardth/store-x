@@ -1,9 +1,10 @@
 /**
  * Database smoke test for the Supabase migrations.
  *
- * Runs 0001 -> 0004 + seed.sql against an in-memory PostgreSQL (PGlite), then
- * exercises the money-critical paths: quote_cart(), place_order(), stock
- * reservation/restore, promo bookkeeping and RLS visibility for `anon`.
+ * Runs 0001 -> 0007 + seed.sql against an in-memory PostgreSQL (PGlite), then
+ * exercises the money-critical paths: quote_cart(), place_order(), delivery
+ * schedule snapshot/guards, stock reservation/restore, promo bookkeeping and
+ * RLS visibility for `anon`.
  *
  * Usage: npm run test:db
  */
@@ -15,6 +16,9 @@ const SQL_FILES = [
   'supabase/migrations/0002_functions.sql',
   'supabase/migrations/0003_rls.sql',
   'supabase/migrations/0004_shipping_vehicles.sql',
+  'supabase/migrations/0005_delivery_schedule.sql',
+  'supabase/migrations/0006_email_auth.sql',
+  'supabase/migrations/0007_product_storage.sql',
   'supabase/seed.sql',
 ];
 
@@ -53,9 +57,16 @@ async function main() {
     `select (select count(*)::int from products) as products,
             (select count(*)::int from categories) as categories,
             (select count(*)::int from promo_codes) as promos,
-            (select count(*)::int from shipping_vehicles) as vehicles`,
+            (select count(*)::int from shipping_vehicles) as vehicles,
+            (select count(*)::int from delivery_time_slots) as slots`,
   );
-  check('seed counts', seedCounts, { products: 13, categories: 6, promos: 3, vehicles: 2 });
+  check('seed counts', seedCounts, {
+    products: 13,
+    categories: 6,
+    promos: 3,
+    vehicles: 2,
+    slots: 4,
+  });
 
   // --- profile -> cart trigger ---------------------------------------------
   const { id: profileId } = await one(
@@ -64,6 +75,50 @@ async function main() {
   );
   const carts = (await db.query('select id from carts where profile_id = $1', [profileId])).rows;
   check('profiles_create_cart trigger', carts.length, 1);
+
+  let duplicateCartBlocked = false;
+  try {
+    await db.query('insert into carts (profile_id) values ($1)', [profileId]);
+  } catch {
+    duplicateCartBlocked = true;
+  }
+  check('one cart per profile (carts_profile_id_key)', duplicateCartBlocked, true);
+
+  // --- email login profiles (0006) ----------------------------------------
+  const { id: emailProfileId } = await one(
+    `insert into profiles (full_name, email)
+     values ('Siti Email', 'siti@example.com') returning id`,
+  );
+  const emailCarts = (
+    await db.query('select id from carts where profile_id = $1', [emailProfileId])
+  ).rows;
+  check('email-only profile allowed + cart trigger', emailCarts.length, 1);
+  const emailProfile = await one('select email, phone from profiles where id = $1', [
+    emailProfileId,
+  ]);
+  check(
+    'email profile stores email and nullable phone',
+    { email: emailProfile.email, phone: emailProfile.phone },
+    { email: 'siti@example.com', phone: null },
+  );
+
+  let duplicateEmailBlocked = false;
+  try {
+    await db.query(
+      `insert into profiles (full_name, email) values ('Duplikat', 'siti@example.com')`,
+    );
+  } catch {
+    duplicateEmailBlocked = true;
+  }
+  check('unique email index blocks duplicates', duplicateEmailBlocked, true);
+
+  let missingContactBlocked = false;
+  try {
+    await db.query(`insert into profiles (full_name) values ('Tanpa Kontak')`);
+  } catch {
+    missingContactBlocked = true;
+  }
+  check('profile requires email or phone', missingContactBlocked, true);
 
   const product = await one(
     `select id, price::int as price, stock, min_order
@@ -119,14 +174,10 @@ async function main() {
     [profileId],
   );
 
-  const order = await one('select * from place_order($1, $2, $3, $4, $5, $6)', [
-    profileId,
-    address.id,
-    'HEMAT10',
-    'Tolong dikirim pagi',
-    smallVehicle.id,
-    5000000,
-  ]);
+  const order = await one(
+    `select * from place_order($1, $2, $3, $4, $5, $6, (now() at time zone 'Asia/Jakarta')::date + 1, '08:00')`,
+    [profileId, address.id, 'HEMAT10', 'Tolong dikirim pagi', smallVehicle.id, 5000000],
+  );
   check(
     'place_order totals match quote_cart',
     {
@@ -150,6 +201,16 @@ async function main() {
       shipping_vehicle_name_id: 'Mobil Kecil',
       shipping_vehicle_name_en: 'Small Car',
     },
+  );
+
+  const deliverySnapshot = await one(
+    'select delivery_date, delivery_time from orders where id = $1',
+    [order.order_id],
+  );
+  check(
+    'place_order snapshots delivery schedule',
+    { hasDate: Boolean(deliverySnapshot.delivery_date), time: deliverySnapshot.delivery_time },
+    { hasDate: true, time: '08:00' },
   );
 
   const afterCheckout = await one(
@@ -239,17 +300,59 @@ async function main() {
     'empty_cart',
   );
 
+  // --- delivery schedule guards ---------------------------------------------
+  await db.query('insert into cart_items (cart_id, product_id, quantity) values ($1, $2, 20)', [
+    carts[0].id,
+    product.id,
+  ]);
+  check(
+    'place_order requires a delivery slot',
+    await db
+      .query('select * from place_order($1, $2, null, null, $3, 5000000)', [
+        profileId,
+        address.id,
+        smallVehicle.id,
+      ])
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'delivery_time_required',
+  );
+  check(
+    'place_order rejects inactive delivery slots',
+    await db
+      .query(
+        `select * from place_order($1, $2, null, null, $3, 5000000, (now() at time zone 'Asia/Jakarta')::date + 1, '23:59')`,
+        [profileId, address.id, smallVehicle.id],
+      )
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'delivery_time_unavailable',
+  );
+  await db.query('update delivery_settings set is_enabled = false where id = true');
+  check(
+    'place_order rejects disabled delivery',
+    await db
+      .query(
+        `select * from place_order($1, $2, null, null, $3, 5000000, (now() at time zone 'Asia/Jakarta')::date + 1, '08:00')`,
+        [profileId, address.id, smallVehicle.id],
+      )
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'delivery_disabled',
+  );
+  await db.query('update delivery_settings set is_enabled = true where id = true');
+  await db.query('delete from cart_items where cart_id = $1', [carts[0].id]);
+
   // --- expired orders also return their reserved stock ----------------------
   // 80 bags * 68,500 = 5,480,000 -> above freeShippingMin, so shipping must be 0.
   await db.query('insert into cart_items (cart_id, product_id, quantity) values ($1, $2, 80)', [
     carts[0].id,
     product.id,
   ]);
-  const secondOrder = await one('select * from place_order($1, $2, null, null, $3, 5000000)', [
-    profileId,
-    address.id,
-    smallVehicle.id,
-  ]);
+  const secondOrder = await one(
+    `select * from place_order($1, $2, null, null, $3, 5000000, (now() at time zone 'Asia/Jakarta')::date + 1, '10:00')`,
+    [profileId, address.id, smallVehicle.id],
+  );
   check(
     'free shipping above threshold',
     Number((await one('select shipping_fee from orders where id = $1', [secondOrder.order_id])).shipping_fee),
@@ -283,6 +386,8 @@ async function main() {
   check('anon sees the catalog', (await one('select count(*)::int as n from products')).n, 13);
   check('anon sees active promos', (await one('select count(*)::int as n from promo_codes')).n, 3);
   check('anon sees active vehicles', (await one('select count(*)::int as n from shipping_vehicles')).n, 2);
+  check('anon cannot read delivery settings', (await one('select count(*)::int as n from delivery_settings')).n, 0);
+  check('anon cannot read delivery slots', (await one('select count(*)::int as n from delivery_time_slots')).n, 0);
   check('anon sees no orders', (await one('select count(*)::int as n from orders')).n, 0);
   check('anon sees no profiles', (await one('select count(*)::int as n from profiles')).n, 0);
   check('anon sees no sessions', (await one('select count(*)::int as n from auth_sessions')).n, 0);

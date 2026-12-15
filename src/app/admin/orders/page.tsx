@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Pagination } from '@/components/ui/pagination';
 import { getServerT } from '@/i18n/server';
 import { isOwner } from '@/lib/admin';
+import { formatDeliverySchedule } from '@/lib/delivery';
 import { getRequestLanguage } from '@/lib/language';
 import { localized, money } from '@/lib/localized';
 import { formatPhoneInput } from '@/lib/phone';
@@ -65,6 +66,11 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                     )
                   : t('admin.noShippingVehicle');
               const customer = order.profile;
+              const deliverySchedule = formatDeliverySchedule(
+                language,
+                order.delivery_date,
+                order.delivery_time,
+              );
 
               return (
                 <li key={order.id} className="surface-card space-y-4 p-5">
@@ -91,6 +97,9 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                       <p className="font-medium">
                         {customer?.full_name ?? t('admin.customerUnknown')}
                       </p>
+                      {customer?.email ? (
+                        <p className="text-xs text-muted-foreground">{customer.email}</p>
+                      ) : null}
                       {customer?.phone ? (
                         <p className="text-xs text-muted-foreground">
                           {formatPhoneInput(customer.phone)}
@@ -103,6 +112,11 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                           ? money(language, order.shipping_fee)
                           : t('common.free')}
                       </p>
+                      {deliverySchedule ? (
+                        <p className="text-xs text-muted-foreground">
+                          {t('orders.deliverySchedule')}: {deliverySchedule}
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="space-y-1 rounded-md border border-border p-3 text-sm">

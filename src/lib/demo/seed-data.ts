@@ -1,6 +1,13 @@
 import { storeConfig } from '@/config/store-config';
 import { demoProductGallery, type DemoGallerySpec } from '@/lib/demo/dummy-images';
-import type { Category, Product, PromoCode, ShippingVehicle } from '@/types';
+import type {
+  Category,
+  DeliverySettings,
+  DeliveryTimeSlot,
+  Product,
+  PromoCode,
+  ShippingVehicle,
+} from '@/types';
 
 /**
  * Demo catalogue mirrored from `supabase/seed.sql`.
@@ -445,6 +452,47 @@ export const DEMO_SHIPPING_VEHICLES: ShippingVehicle[] = [
     description_en: 'For heavy materials up to 5 tonnes such as sand, bricks, and rebar.',
     fee: 150000,
     sort_order: 2,
+    is_active: true,
+    created_at: '2025-12-01T08:00:00.000Z',
+    updated_at: '2025-12-01T08:00:00.000Z',
+  },
+];
+
+export const DEMO_DELIVERY_SETTINGS: DeliverySettings = {
+  is_enabled: true,
+  updated_at: '2025-12-01T08:00:00.000Z',
+};
+
+/** Default daily delivery hours; the owner can add/edit/remove them in /admin/shipping. */
+export const DEMO_DELIVERY_TIME_SLOTS: DeliveryTimeSlot[] = [
+  {
+    id: 'slot-0800',
+    time_of_day: '08:00',
+    sort_order: 1,
+    is_active: true,
+    created_at: '2025-12-01T08:00:00.000Z',
+    updated_at: '2025-12-01T08:00:00.000Z',
+  },
+  {
+    id: 'slot-1000',
+    time_of_day: '10:00',
+    sort_order: 2,
+    is_active: true,
+    created_at: '2025-12-01T08:00:00.000Z',
+    updated_at: '2025-12-01T08:00:00.000Z',
+  },
+  {
+    id: 'slot-1300',
+    time_of_day: '13:00',
+    sort_order: 3,
+    is_active: true,
+    created_at: '2025-12-01T08:00:00.000Z',
+    updated_at: '2025-12-01T08:00:00.000Z',
+  },
+  {
+    id: 'slot-1600',
+    time_of_day: '16:00',
+    sort_order: 4,
     is_active: true,
     created_at: '2025-12-01T08:00:00.000Z',
     updated_at: '2025-12-01T08:00:00.000Z',

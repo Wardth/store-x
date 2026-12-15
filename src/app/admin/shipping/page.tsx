@@ -1,10 +1,15 @@
 import type { Metadata } from 'next';
 
+import { AdminDeliveryManager } from '@/components/admin/delivery-manager';
 import { AdminShippingVehicleManager } from '@/components/admin/shipping-vehicle-manager';
 import { isOwner } from '@/lib/admin';
 import { getRequestLanguage } from '@/lib/language';
 import { getSession } from '@/lib/session';
-import { listAdminShippingVehicles } from '@/services/admin.service';
+import {
+  listAdminDeliveryTimeSlots,
+  listAdminShippingVehicles,
+} from '@/services/admin.service';
+import { getDeliverySettings } from '@/services/shipping.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +24,19 @@ export default async function AdminShippingPage() {
   if (!session || !isOwner(session.user)) return null;
 
   const language = getRequestLanguage();
-  const vehicles = await listAdminShippingVehicles();
+  const [vehicles, deliverySettings, deliverySlots] = await Promise.all([
+    listAdminShippingVehicles(),
+    getDeliverySettings(),
+    listAdminDeliveryTimeSlots(),
+  ]);
 
-  return <AdminShippingVehicleManager initialVehicles={vehicles} language={language} />;
+  return (
+    <div className="space-y-8">
+      <AdminDeliveryManager
+        initialEnabled={deliverySettings.is_enabled}
+        initialSlots={deliverySlots}
+      />
+      <AdminShippingVehicleManager initialVehicles={vehicles} language={language} />
+    </div>
+  );
 }

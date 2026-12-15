@@ -68,9 +68,12 @@
   },
   "auth": {
     "modalTitle": "Selamat datang di {{store}}",
-    "modalSubtitle": "Cukup isi nama dan nomor HP Anda untuk mulai belanja bahan bangunan.",
+    "modalSubtitle": "Cukup isi nama dan email Anda untuk mulai belanja bahan bangunan.",
     "nameLabel": "Nama lengkap",
     "namePlaceholder": "Contoh: Budi Santoso",
+    "emailLabel": "Alamat email",
+    "emailPlaceholder": "nama@email.com",
+    "emailHint": "Masuk cukup dengan nama dan email. Tidak perlu kode konfirmasi.",
     "phoneLabel": "Nomor HP",
     "phonePlaceholder": "0812xxxxxxxx",
     "phoneHint": "Gunakan nomor HP yang diawali 08, tanpa +62.",
@@ -227,6 +230,19 @@
     "shippingMethod": "Kendaraan pengiriman",
     "shippingMethodDesc": "Pilih armada yang sesuai dengan volume material. Tarif diatur oleh toko.",
     "shippingUpdating": "Menghitung ulang ongkir...",
+    "deliverySchedule": "Jadwal pengiriman",
+    "deliveryScheduleDesc": "Pilih tanggal dan jam pengiriman yang tersedia. Jam yang sudah lewat tidak ditampilkan.",
+    "deliveryToday": "Hari ini",
+    "deliveryTomorrow": "Besok",
+    "noDeliverySlots": "Belum ada jam pengiriman yang tersedia.",
+    "noDeliverySlotsToday": "Jam pengiriman hari ini sudah lewat. Silakan pilih besok.",
+    "deliveryDisabledTitle": "Pengiriman sedang dinonaktifkan",
+    "deliveryDisabledDesc": "Toko sedang tidak menerima pengiriman untuk sementara. Silakan hubungi toko atau coba lagi nanti.",
+    "confirmTitle": "Periksa data sebelum membayar",
+    "confirmDesc": "Pastikan nama, nomor HP, alamat, jadwal pengiriman, dan total belanja sudah benar.",
+    "confirmRecipient": "Data penerima",
+    "confirmDelivery": "Pengiriman & jadwal",
+    "confirmPay": "Konfirmasi & lanjut bayar",
     "noShipping": "Belum ada kendaraan pengiriman",
     "noShippingDesc": "Hubungi toko untuk mengaktifkan opsi pengiriman sebelum checkout.",
     "orderNotes": "Catatan pesanan",
@@ -284,7 +300,8 @@
     "payRefunded": "Dikembalikan",
     "cancelSuccess": "Pesanan dibatalkan.",
     "cancelFailed": "Pesanan tidak dapat dibatalkan.",
-    "itemsCount": "{{count}} produk"
+    "itemsCount": "{{count}} produk",
+    "deliverySchedule": "Jadwal pengiriman"
   },
   "profile": {
     "title": "Profil saya",
@@ -304,6 +321,8 @@
     "statsOrders": "Total pesanan",
     "statsSpent": "Total belanja",
     "securityNote": "Sesi Anda diamankan dengan cookie HttpOnly dan berakhir otomatis setelah tidak aktif.",
+    "email": "Email",
+    "emailImmutable": "Email tidak dapat diubah karena terhubung dengan akun Anda.",
     "phoneImmutable": "Nomor HP tidak dapat diubah karena terhubung dengan riwayat pesanan."
   },
   "address": {
@@ -414,6 +433,8 @@
   "validation": {
     "nameMin": "Nama minimal 2 karakter.",
     "nameMax": "Nama maksimal 80 karakter.",
+    "emailRequired": "Email wajib diisi.",
+    "emailInvalid": "Format email tidak valid.",
     "phoneRequired": "Nomor HP wajib diisi.",
     "phoneInvalid": "Format nomor HP Indonesia tidak valid.",
     "addressRequired": "Alamat wajib dipilih.",
@@ -436,6 +457,7 @@
     "amountInvalid": "Nominal harus bilangan bulat 0 atau lebih.",
     "dateInvalid": "Tanggal tidak valid.",
     "limitInvalid": "Batas pemakaian harus bilangan bulat minimal 1.",
+    "timeInvalid": "Jam tidak valid. Gunakan format HH:MM.",
     "generic": "Periksa kembali data yang Anda masukkan."
   },
   "errors": {
@@ -465,10 +487,14 @@
     "network": "Koneksi bermasalah. Periksa jaringan Anda.",
     "productNotFound": "Produk tidak ditemukan.",
     "alreadyPaid": "Pesanan sudah dibayar.",
+    "emailInUse": "Email sudah dipakai.",
     "orderNotFound": "Pesanan tidak ditemukan.",
     "promoInvalid": "Kode promo tidak valid.",
     "invalidRequest": "Permintaan tidak valid.",
-    "stockChanged": "Stok berubah. Muat ulang halaman."
+    "stockChanged": "Stok berubah. Muat ulang halaman.",
+    "deliveryDisabled": "Pengiriman sedang dinonaktifkan oleh toko.",
+    "deliveryTimeRequired": "Pilih jadwal pengiriman terlebih dahulu.",
+    "deliveryTimeUnavailable": "Jadwal pengiriman sudah tidak tersedia. Pilih jam lain."
   },
   "units": {
     "sak": "sak",
@@ -497,6 +523,22 @@
     "orderCancelled": "Pesanan berhasil dibatalkan.",
     "copied": "Kode promo disalin.",
     "languageChanged": "Bahasa diperbarui."
+  },
+  "pdf": {
+    "invoiceTitle": "INVOICE",
+    "orderDate": "Tanggal pesanan",
+    "paymentStatus": "Status pembayaran",
+    "vehicle": "Kendaraan pengiriman",
+    "deliverySchedule": "Jadwal pengiriman",
+    "notes": "Catatan",
+    "billTo": "Ditagihkan kepada",
+    "item": "Produk",
+    "qty": "Jumlah",
+    "unitPrice": "Harga satuan",
+    "lineTotal": "Subtotal",
+    "returnPolicy": "Barang yang sudah dibeli tidak dapat ditukar atau dikembalikan.",
+    "download": "Unduh PDF",
+    "downloadFailed": "PDF gagal dibuat. Silakan coba lagi."
   },
   "admin": {
     "title": "Panel Pengelola",
@@ -622,6 +664,28 @@
     "imageLimit": "Satu produk maksimal {{count}} foto.",
     "imageUploadFailed": "Foto gagal diunggah. Pastikan bucket Storage publik `products` sudah dibuat.",
     "imageNotFound": "Foto tidak ditemukan.",
-    "imageHint": "JPG, PNG, WEBP, atau AVIF · maksimal {{size}} per foto · hingga {{count}} foto."
+    "imageHint": "JPG, PNG, WEBP, atau AVIF · maksimal {{size}} per foto · hingga {{count}} foto.",
+    "deliveryTitle": "Pengaturan pengiriman",
+    "deliveryDesc": "Aktifkan atau nonaktifkan layanan pengiriman untuk seluruh pesanan.",
+    "deliveryEnabledOn": "Aktif",
+    "deliveryEnabledOff": "Nonaktif",
+    "deliveryEnabledLabel": "Izinkan pengiriman",
+    "deliveryEnabledDesc": "Jika dinonaktifkan, pembeli tidak dapat memilih pengiriman dan tidak dapat membuat pesanan.",
+    "deliverySettingsSaved": "Status pengiriman diperbarui.",
+    "deliverySlotsTitle": "Jam pengiriman tersedia",
+    "deliverySlotsDesc": "Atur jam harian yang bisa dipilih pembeli saat checkout. Jam yang sudah lewat otomatis disembunyikan.",
+    "deliverySlotTime": "Jam",
+    "deliverySlotAdd": "Tambah jam",
+    "deliverySlotEmpty": "Belum ada jam pengiriman",
+    "deliverySlotEmptyDesc": "Tambahkan jam pengiriman agar pembeli dapat memilih jadwal.",
+    "deliverySlotActive": "Tampilkan jam ini",
+    "deliverySlotDelete": "Hapus",
+    "deliverySlotDeleteConfirm": "Hapus jam pengiriman {{time}}?",
+    "deliverySlotExists": "Jam pengiriman tersebut sudah ada.",
+    "deliverySlotNotFound": "Jam pengiriman tidak ditemukan.",
+    "deliverySlotUpdated": "Jam pengiriman diperbarui.",
+    "deliverySlotDeleted": "Jam pengiriman dihapus.",
+    "deliverySlotCreated": "Jam pengiriman ditambahkan.",
+    "deliverySlotHint": "Jam menggunakan zona waktu toko (WIB) dan berlaku setiap hari."
   }
 }

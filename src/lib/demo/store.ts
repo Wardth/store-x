@@ -2,6 +2,8 @@ import { storeConfig } from '@/config/store-config';
 import { DEMO_OTP_CODE } from '@/lib/demo/mode';
 import {
   DEMO_CATEGORIES,
+  DEMO_DELIVERY_SETTINGS,
+  DEMO_DELIVERY_TIME_SLOTS,
   DEMO_PRODUCTS,
   DEMO_PROMOS,
   DEMO_SHIPPING_VEHICLES,
@@ -14,6 +16,8 @@ import type {
   Cart,
   CartItem,
   Category,
+  DeliverySettings,
+  DeliveryTimeSlot,
   DiscountType,
   Order,
   OrderItem,
@@ -83,6 +87,8 @@ interface DemoState {
   addresses: Address[];
   orders: Order[];
   shippingVehicles: Map<string, ShippingVehicle>;
+  deliverySettings: DeliverySettings;
+  deliveryTimeSlots: Map<string, DeliveryTimeSlot>;
   redemptions: DemoRedemption[];
   /** Demo-only counter used by the payment status simulator (2nd check pays). */
   paymentChecks: Map<string, number>;
@@ -107,6 +113,10 @@ function createState(): DemoState {
     shippingVehicles: new Map(
       DEMO_SHIPPING_VEHICLES.map((vehicle) => [vehicle.id, { ...vehicle }]),
     ),
+    deliverySettings: { ...DEMO_DELIVERY_SETTINGS },
+    deliveryTimeSlots: new Map(
+      DEMO_DELIVERY_TIME_SLOTS.map((slot) => [slot.id, { ...slot }]),
+    ),
     redemptions: [],
     paymentChecks: new Map(),
     sequence: 0,
@@ -130,6 +140,14 @@ function db(): DemoState {
   }
   if (!state.paymentChecks) {
     state.paymentChecks = new Map();
+  }
+  if (!state.deliverySettings) {
+    state.deliverySettings = { ...DEMO_DELIVERY_SETTINGS };
+  }
+  if (!state.deliveryTimeSlots) {
+    state.deliveryTimeSlots = new Map(
+      DEMO_DELIVERY_TIME_SLOTS.map((slot) => [slot.id, { ...slot }]),
+    );
   }
   return state;
 }
@@ -589,6 +607,75 @@ export function demoAdminUpdateShippingVehicle(
   return { ...vehicle };
 }
 
+export function demoGetDeliverySettings(): DeliverySettings {
+  return { ...db().deliverySettings };
+}
+
+export function demoAdminSetDeliveryEnabled(isEnabled: boolean): DeliverySettings {
+  const settings = db().deliverySettings;
+  settings.is_enabled = isEnabled;
+  settings.updated_at = nowIso();
+  return { ...settings };
+}
+
+export function demoListDeliveryTimeSlots(activeOnly = false): DeliveryTimeSlot[] {
+  return [...db().deliveryTimeSlots.values()]
+    .filter((slot) => !activeOnly || slot.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order || a.time_of_day.localeCompare(b.time_of_day))
+    .map((slot) => ({ ...slot }));
+}
+
+function assertDemoSlotTimeFree(time: string, ignoreId?: string): void {
+  const taken = [...db().deliveryTimeSlots.values()].some(
+    (slot) => slot.time_of_day === time && slot.id !== ignoreId,
+  );
+  if (taken) throw new AppError('conflict', { messageKey: 'admin.deliverySlotExists' });
+}
+
+export function demoAdminCreateDeliveryTimeSlot(time: string): DeliveryTimeSlot {
+  assertDemoSlotTimeFree(time);
+  const nextSort =
+    [...db().deliveryTimeSlots.values()].reduce((max, slot) => Math.max(max, slot.sort_order), 0) +
+    1;
+  const timestamp = nowIso();
+  const slot: DeliveryTimeSlot = {
+    id: nextId('slot'),
+    time_of_day: time,
+    sort_order: nextSort,
+    is_active: true,
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+
+  db().deliveryTimeSlots.set(slot.id, slot);
+  return { ...slot };
+}
+
+export function demoAdminUpdateDeliveryTimeSlot(
+  slotId: string,
+  patch: { timeOfDay?: string; isActive?: boolean },
+): DeliveryTimeSlot {
+  const slot = db().deliveryTimeSlots.get(slotId);
+  if (!slot) throw new AppError('not_found', { messageKey: 'admin.deliverySlotNotFound' });
+
+  if (patch.timeOfDay !== undefined) {
+    assertDemoSlotTimeFree(patch.timeOfDay, slotId);
+    slot.time_of_day = patch.timeOfDay;
+  }
+  if (patch.isActive !== undefined) slot.is_active = patch.isActive;
+
+  slot.updated_at = nowIso();
+  return { ...slot };
+}
+
+export function demoAdminDeleteDeliveryTimeSlot(slotId: string): void {
+  const state = db();
+  if (!state.deliveryTimeSlots.has(slotId)) {
+    throw new AppError('not_found', { messageKey: 'admin.deliverySlotNotFound' });
+  }
+  state.deliveryTimeSlots.delete(slotId);
+}
+
 interface DemoLine {
   product: Product;
   quantity: number;
@@ -1006,6 +1093,8 @@ export interface DemoPlaceOrderInput {
   promoCode?: string | null;
   notes?: string | null;
   shippingVehicleId?: string | null;
+  deliveryDate?: string | null;
+  deliveryTime?: string | null;
 }
 
 /**
@@ -1104,6 +1193,8 @@ export function demoPlaceOrder(input: DemoPlaceOrderInput): Order {
     shipping_vehicle_id: vehicle.id,
     shipping_vehicle_name_id: vehicle.name_id,
     shipping_vehicle_name_en: vehicle.name_en,
+    delivery_date: input.deliveryDate ?? null,
+    delivery_time: input.deliveryTime ?? null,
     payment_method: null,
     snap_token: null,
     snap_redirect_url: null,
@@ -1235,7 +1326,13 @@ export function demoListAdminOrders(
     orders: rows.slice(from, from + pageSize).map((order) => {
       const clone = cloneOrder(order);
       const profile = db().profiles.get(order.profile_id);
-      if (profile) clone.profile = { full_name: profile.full_name, phone: profile.phone };
+      if (profile) {
+        clone.profile = {
+          full_name: profile.full_name,
+          phone: profile.phone,
+          email: profile.email,
+        };
+      }
       return clone;
     }),
     total,
@@ -1424,7 +1521,45 @@ export function demoVerifyOtp(phone: string, code: string): Profile {
     id: nextId('profile'),
     full_name: otp.fullName,
     phone,
+    email: null,
     role: 'customer',
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+
+  state.profiles.set(profile.id, profile);
+  // Mirrors the `profiles_create_cart` trigger.
+  demoEnsureCartId(profile.id);
+
+  return { ...profile };
+}
+
+/**
+ * Email sign-up in demo mode: new emails become customers, existing customer
+ * emails are rejected, and pre-seeded owners (via ADMIN_EMAILS) may sign in.
+ */
+export function demoLoginWithEmail(fullName: string, email: string, isOwner = false): Profile {
+  const state = db();
+  const normalized = email.trim().toLowerCase();
+  const existing = [...state.profiles.values()].find(
+    (profile) => profile.email?.toLowerCase() === normalized,
+  );
+
+  if (existing) {
+    if (existing.role !== 'owner') throw new AppError('email_in_use');
+    existing.full_name = fullName;
+    existing.updated_at = nowIso();
+    demoEnsureCartId(existing.id);
+    return { ...existing };
+  }
+
+  const timestamp = nowIso();
+  const profile: Profile = {
+    id: nextId('profile'),
+    full_name: fullName,
+    phone: null,
+    email: normalized,
+    role: isOwner ? 'owner' : 'customer',
     created_at: timestamp,
     updated_at: timestamp,
   };

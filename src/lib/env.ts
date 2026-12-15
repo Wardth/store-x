@@ -16,6 +16,16 @@ function parsePhoneList(raw: string | undefined): string[] {
   return [...new Set(normalized)];
 }
 
+/** Parses `ADMIN_EMAILS` (comma/space separated) into lowercase addresses. */
+function parseEmailList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const normalized = raw
+    .split(/[\s,;]+/)
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value));
+  return [...new Set(normalized)];
+}
+
 /**
  * Treats an empty/whitespace-only variable as missing.
  * Without this, copying `.env.example` (which contains `MIDTRANS_SERVER_KEY=`)
@@ -64,6 +74,7 @@ const serverEnvSchema = z.object({
   AUTH_OTP_SMS_WEBHOOK_URL: optional(z.string().url().optional()),
   NEXT_PUBLIC_SITE_URL: optional(z.string().url().optional()),
   ADMIN_PHONES: optional(z.string().optional()),
+  ADMIN_EMAILS: optional(z.string().optional()),
 });
 
 export type ServerEnv = {
@@ -81,6 +92,8 @@ export type ServerEnv = {
   demoMode: boolean;
   /** Normalised `628xxxxxxxxx` numbers that are promoted to `owner` at login. */
   adminPhones: string[];
+  /** Lowercase emails used as demo owners only when DEMO_MODE is active. */
+  adminEmails: string[];
 };
 
 let cachedEnv: ServerEnv | null = null;
@@ -107,6 +120,7 @@ export function getServerEnv(): ServerEnv {
     const fallback = normalizePhone(DEMO_ADMIN_PHONE);
     if (fallback) adminPhones.push(fallback);
   }
+  const adminEmails = parseEmailList(data.ADMIN_EMAILS);
 
   // Outside demo mode the backend credentials are mandatory: failing here is
   // safer than booting a storefront that cannot read or write anything.
@@ -138,6 +152,7 @@ export function getServerEnv(): ServerEnv {
     siteUrl: data.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000',
     demoMode: demo,
     adminPhones,
+    adminEmails,
   };
 
   return cachedEnv;

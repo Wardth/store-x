@@ -31,7 +31,11 @@ export default async function CartPage() {
     return (
       <div className="container space-y-8 py-10">
         <PageHeader title={t('cart.title')} description={t('cart.subtitle')} eyebrow={t('cart.title')} />
-        <LoginRequired title={t('auth.loginRequiredTitle')} description={t('cart.loginRequired')} />
+        <LoginRequired
+          title={t('auth.loginRequiredTitle')}
+          description={t('cart.loginRequired')}
+          autoOpen
+        />
       </div>
     );
   }

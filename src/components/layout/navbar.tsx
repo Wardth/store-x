@@ -21,15 +21,40 @@ export function Navbar({ initialCartCount }: { initialCartCount: number }) {
   const { t } = useTranslation();
   const pathname = usePathname();
   const { user, openLogin, logout, isLoggingOut, isAuthenticated } = useSession();
+  const userId = user?.id ?? null;
 
-  const [cartCount, setCartCount] = useState(initialCartCount);
+  const [cartCount, setCartCount] = useState(user ? initialCartCount : 0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
+  const previousUserIdRef = useRef<string | null>(userId);
 
+  // The badge belongs to the signed-in buyer's server cart. Clear it immediately
+  // on logout/session expiry and reload the next buyer's cart after login so the
+  // cached layout payload can never leak the previous buyer's count.
   useEffect(() => {
-    setCartCount(initialCartCount);
-  }, [initialCartCount]);
+    const previousUserId = previousUserIdRef.current;
+    previousUserIdRef.current = userId;
+
+    if (previousUserId === userId) return;
+
+    if (!userId) {
+      setCartCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    setCartCount(0);
+    void apiFetch<{ itemCount: number }>('/api/cart')
+      .then((cart) => {
+        if (!cancelled) setCartCount(cart.itemCount);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // The dropdown must never survive a navigation: it is rendered by the layout,
   // which keeps its state across route changes.
@@ -63,16 +88,29 @@ export function Navbar({ initialCartCount }: { initialCartCount: number }) {
   }, [accountOpen]);
 
   useEffect(() => {
-    return subscribeCartUpdated((count) => {
+    let cancelled = false;
+    const unsubscribe = subscribeCartUpdated((count) => {
+      if (cancelled) return;
+      if (!userId) {
+        setCartCount(0);
+        return;
+      }
       if (typeof count === 'number') {
         setCartCount(count);
         return;
       }
       void apiFetch<{ itemCount: number }>('/api/cart')
-        .then((cart) => setCartCount(cart.itemCount))
+        .then((cart) => {
+          if (!cancelled) setCartCount(cart.itemCount);
+        })
         .catch(() => undefined);
     });
-  }, []);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [userId]);
 
   const links = useMemo(() => {
     const base = [
@@ -87,6 +125,8 @@ export function Navbar({ initialCartCount }: { initialCartCount: number }) {
       active: link.href === '/' ? pathname === '/' : pathname.startsWith(link.href),
     }));
   }, [isAuthenticated, pathname, t, user]);
+
+  const visibleCartCount = userId ? cartCount : 0;
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
@@ -140,13 +180,27 @@ export function Navbar({ initialCartCount }: { initialCartCount: number }) {
 
           <Link
             href="/cart"
-            aria-label={`${t('nav.cart')} (${cartCount})`}
+            aria-label={`${t('nav.cart')} (${visibleCartCount})`}
+            onClick={(event) => {
+              if (user) return;
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              ) {
+                return;
+              }
+              event.preventDefault();
+              openLogin();
+            }}
             className="relative grid h-10 w-10 place-items-center rounded-md text-foreground transition-colors hover:bg-secondary"
           >
             <ShoppingCart className="h-5 w-5" aria-hidden="true" />
-            {cartCount > 0 ? (
+            {visibleCartCount > 0 ? (
               <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
-                {cartCount > 99 ? '99+' : cartCount}
+                {visibleCartCount > 99 ? '99+' : visibleCartCount}
               </span>
             ) : null}
           </Link>

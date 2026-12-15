@@ -4,11 +4,14 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { LoginRequired } from '@/components/auth/login-required';
+import { PaymentConfirmButton } from '@/components/checkout/payment-confirm-button';
 import { RefreshPaymentButton } from '@/components/checkout/refresh-payment-button';
+import { DownloadOrderPdfButton } from '@/components/orders/download-order-pdf-button';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/orders/order-status-badge';
 import { Button } from '@/components/ui/button';
 import { storeConfig } from '@/config/store-config';
 import { getServerT } from '@/i18n/server';
+import { formatDeliverySchedule } from '@/lib/delivery';
 import { isDemoMode } from '@/lib/demo/mode';
 import { getRequestLanguage } from '@/lib/language';
 import { localized, money } from '@/lib/localized';
@@ -46,6 +49,7 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
   const isPaid = order.payment_status === 'paid';
   const canPay = !isPaid && order.status === 'pending_payment';
   const demoMode = isDemoMode();
+  const deliverySchedule = formatDeliverySchedule(language, order.delivery_date, order.delivery_time);
   const whatsappHref = `https://wa.me/${storeConfig.whatsapp}?text=${encodeURIComponent(
     `${t('payment.orderNumber')}: ${order.order_number}`,
   )}`;
@@ -97,6 +101,11 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
               · {order.shipping_fee > 0 ? money(language, order.shipping_fee) : t('common.free')}
             </p>
           ) : null}
+          {deliverySchedule ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('orders.deliverySchedule')}: {deliverySchedule}
+            </p>
+          ) : null}
         </div>
         {order.expires_at && canPay ? (
           <p className="text-xs text-muted-foreground">
@@ -115,11 +124,7 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
           {order.snap_redirect_url ? (
             <>
               <p className="text-sm text-muted-foreground">{t('payment.step1')}</p>
-              <Button asChild size="lg" className="w-full">
-                <a href={order.snap_redirect_url} rel="noopener noreferrer">
-                  {t('payment.payNow')}
-                </a>
-              </Button>
+              <PaymentConfirmButton order={order} snapRedirectUrl={order.snap_redirect_url} />
             </>
           ) : (
             <div className="space-y-3">
@@ -181,6 +186,7 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
       ) : null}
 
       <div className="flex flex-wrap justify-center gap-2">
+        <DownloadOrderPdfButton order={order} />
         <Button asChild variant="outline">
           <Link href={`/orders/${order.order_number}`}>{t('checkout.viewOrder')}</Link>
         </Button>
