@@ -4,26 +4,26 @@
 
 @layer base {
   :root {
-    --background: 40 33% 98%;
-    --foreground: 220 18% 12%;
+    --background: 0 0% 100%;
+    --foreground: 0 0% 9%;
 
     --card: 0 0% 100%;
-    --card-foreground: 220 18% 12%;
+    --card-foreground: 0 0% 9%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 220 18% 12%;
+    --popover-foreground: 0 0% 9%;
 
-    /* Construction orange — primary brand colour */
-    --primary: 24 94% 46%;
+    /* Monochrome black & white palette */
+    --primary: 0 0% 9%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 24% 94%;
-    --secondary-foreground: 220 18% 20%;
+    --secondary: 0 0% 96%;
+    --secondary-foreground: 0 0% 9%;
 
-    --muted: 210 24% 96%;
-    --muted-foreground: 220 10% 45%;
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 42%;
 
-    --accent: 201 90% 42%;
+    --accent: 0 0% 9%;
     --accent-foreground: 0 0% 100%;
 
     --destructive: 0 72% 51%;
@@ -35,9 +35,9 @@
     --warning: 38 92% 48%;
     --warning-foreground: 30 60% 14%;
 
-    --border: 220 14% 90%;
-    --input: 220 14% 88%;
-    --ring: 24 94% 46%;
+    --border: 0 0% 90%;
+    --input: 0 0% 85%;
+    --ring: 0 0% 9%;
 
     --radius: 0.75rem;
     --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
@@ -45,39 +45,39 @@
   }
 
   .dark {
-    --background: 222 24% 8%;
-    --foreground: 40 20% 96%;
+    --background: 0 0% 5%;
+    --foreground: 0 0% 96%;
 
-    --card: 222 22% 11%;
-    --card-foreground: 40 20% 96%;
+    --card: 0 0% 8%;
+    --card-foreground: 0 0% 96%;
 
-    --popover: 222 22% 11%;
-    --popover-foreground: 40 20% 96%;
+    --popover: 0 0% 8%;
+    --popover-foreground: 0 0% 96%;
 
-    --primary: 24 94% 52%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 0 0% 96%;
+    --primary-foreground: 0 0% 9%;
 
-    --secondary: 220 16% 18%;
-    --secondary-foreground: 40 20% 96%;
+    --secondary: 0 0% 15%;
+    --secondary-foreground: 0 0% 96%;
 
-    --muted: 220 16% 16%;
-    --muted-foreground: 220 10% 65%;
+    --muted: 0 0% 13%;
+    --muted-foreground: 0 0% 68%;
 
-    --accent: 201 90% 52%;
-    --accent-foreground: 222 24% 8%;
+    --accent: 0 0% 96%;
+    --accent-foreground: 0 0% 9%;
 
     --destructive: 0 72% 56%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 55% 44%;
-    --success-foreground: 222 24% 8%;
+    --success-foreground: 0 0% 9%;
 
     --warning: 38 92% 55%;
     --warning-foreground: 30 60% 12%;
 
-    --border: 220 14% 22%;
-    --input: 220 14% 24%;
-    --ring: 24 94% 52%;
+    --border: 0 0% 20%;
+    --input: 0 0% 24%;
+    --ring: 0 0% 80%;
   }
 
   * {

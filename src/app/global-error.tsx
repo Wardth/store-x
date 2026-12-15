@@ -28,13 +28,13 @@ export default function GlobalError({
           justifyContent: 'center',
           padding: '24px',
           fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-          background: '#fafaf9',
-          color: '#1c1f26',
+          background: '#ffffff',
+          color: '#171717',
         }}
       >
         <div style={{ maxWidth: '420px', textAlign: 'center' }}>
           <h1 style={{ fontSize: '20px', margin: '0 0 8px' }}>Terjadi kesalahan</h1>
-          <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 20px' }}>
+          <p style={{ fontSize: '14px', color: '#525252', margin: '0 0 20px' }}>
             Maaf, halaman gagal dimuat. Silakan coba lagi atau muat ulang halaman.
           </p>
           <button
@@ -47,7 +47,7 @@ export default function GlobalError({
               fontSize: '14px',
               fontWeight: 600,
               color: '#ffffff',
-              background: '#e2600a',
+              background: '#171717',
               cursor: 'pointer',
             }}
           >
