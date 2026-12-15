@@ -1,5 +1,7 @@
 # UD. SINAR DEBORA
 
+**Dev by Thong**
+
 Toko bangunan online (building materials e-commerce) untuk pasar Indonesia:
 katalog produk, keranjang, checkout dengan promo, pembayaran Midtrans Snap,
 dan riwayat pesanan — dua bahasa (Bahasa Indonesia / English) dengan harga Rupiah.
