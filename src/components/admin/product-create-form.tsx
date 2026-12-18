@@ -1,22 +1,26 @@
 'use client';
 
-import { Check, PackageSearch, Save, X } from 'lucide-react';
-import Image from 'next/image';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, Save, Trash2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { CategoryPicker } from '@/components/admin/category-picker';
+import { AdminImagePicker, type PendingImage } from '@/components/admin/image-picker';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/feedback';
 import { FieldError, Input, Label, Select, Textarea } from '@/components/ui/input';
 import type { AppLanguage } from '@/i18n/config';
-import { apiFetch, resolveApiError } from '@/lib/api-client';
-import { localized } from '@/lib/localized';
+import { apiFetchForm, resolveApiError } from '@/lib/api-client';
 import { PRODUCT_UNITS } from '@/lib/product-units';
-import { searchReferenceCatalog, type ReferenceProduct } from '@/lib/reference-catalog';
 import { skuPreview } from '@/lib/sku';
-import { cn } from '@/lib/utils';
+import {
+  emptyVariantDraft,
+  validateVariantDraft,
+  variantPayloadFromDraft,
+  type VariantFormDraft,
+} from '@/lib/variant-form';
 import type { Category, Product, ProductUnit } from '@/types';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -25,23 +29,21 @@ interface ProductDraft {
   categoryId: string;
   sku: string;
   nameId: string;
-  nameEn: string;
   descriptionId: string;
-  descriptionEn: string;
-  price: string;
-  compareAtPrice: string;
-  costPrice: string;
-  unit: ProductUnit;
-  priceUnit: '' | ProductUnit;
-  stockUnit: '' | ProductUnit;
-  stock: string;
-  minOrder: string;
-  lowStockThreshold: string;
   brand: string;
   materialType: string;
-  isActive: boolean;
-  isVisible: boolean;
-  isFeatured: boolean;
+  unit: ProductUnit;
+  price: string;
+  compareAtPrice: string;
+  stock: string;
+  minOrder: string;
+}
+
+interface VariantEntry {
+  key: string;
+  draft: VariantFormDraft;
+  images: PendingImage[];
+  collapsed: boolean;
 }
 
 function emptyDraft(categoryId: string): ProductDraft {
@@ -49,84 +51,63 @@ function emptyDraft(categoryId: string): ProductDraft {
     categoryId,
     sku: '',
     nameId: '',
-    nameEn: '',
     descriptionId: '',
-    descriptionEn: '',
-    price: '',
-    compareAtPrice: '',
-    costPrice: '',
-    unit: 'unit',
-    priceUnit: '',
-    stockUnit: '',
-    stock: '0',
-    minOrder: '1',
-    lowStockThreshold: '10',
     brand: '',
     materialType: '',
-    isActive: true,
-    isVisible: true,
-    isFeatured: false,
+    unit: 'unit',
+    price: '',
+    compareAtPrice: '',
+    stock: '0',
+    minOrder: '1',
   };
 }
 
-function findCategory(categories: Category[], reference: ReferenceProduct): Category | null {
-  const needle = reference.category.trim().toLowerCase();
-  return (
-    categories.find(
-      (category) =>
-        category.name_id.trim().toLowerCase() === needle ||
-        category.name_en.trim().toLowerCase() === needle,
-    ) ??
-    categories.find(
-      (category) =>
-        category.name_id.toLowerCase().includes(needle) ||
-        category.name_en.toLowerCase().includes(needle),
-    ) ??
-    null
-  );
+function entryKey(): string {
+  return `variant-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function validateDraft(draft: ProductDraft, skuEdited: boolean, t: Translate): string | null {
+/**
+ * Main-product validation. With variants the main price/stock boxes are hidden
+ * and ignored (their values come from the variants), so they are only required
+ * when the product has no variants.
+ */
+function validateMain(
+  draft: ProductDraft,
+  skuEdited: boolean,
+  hasVariants: boolean,
+  t: Translate,
+): string | null {
   if (draft.categoryId === '') return t('validation.required');
   if (skuEdited && draft.sku.trim() !== '') {
     if (!/^[A-Z0-9._-]{2,40}$/.test(draft.sku.trim().toUpperCase())) {
       return t('validation.skuInvalid');
     }
   }
-  if (draft.nameId.trim().length < 3 || draft.nameEn.trim().length < 3) {
-    return t('validation.nameMin');
-  }
-  if (draft.descriptionId.length > 2000 || draft.descriptionEn.length > 2000) {
-    return t('validation.descriptionMax2000');
-  }
+  if (draft.nameId.trim().length < 3) return t('validation.nameMin');
+  if (draft.descriptionId.length > 2000) return t('validation.descriptionMax2000');
   if (draft.brand.trim().length > 60) return t('validation.brandMax');
   if (draft.materialType.trim().length > 60) return t('validation.materialMax');
 
-  const price = Number(draft.price);
-  if (draft.price.trim() === '' || !Number.isInteger(price) || price < 0) {
-    return t('validation.priceInvalid');
-  }
-
-  if (draft.compareAtPrice.trim() !== '') {
-    const compareAtPrice = Number(draft.compareAtPrice);
-    if (!Number.isInteger(compareAtPrice) || compareAtPrice < 0) {
+  if (!hasVariants) {
+    const price = Number(draft.price);
+    if (draft.price.trim() === '' || !Number.isInteger(price) || price < 0) {
       return t('validation.priceInvalid');
     }
-    if (compareAtPrice < price) return t('admin.comparePriceInvalid');
-  }
-
-  if (draft.costPrice.trim() !== '') {
-    const costPrice = Number(draft.costPrice);
-    if (!Number.isInteger(costPrice) || costPrice < 0) return t('validation.priceInvalid');
-  }
-
-  const stock = Number(draft.stock);
-  if (!Number.isInteger(stock) || stock < 0) return t('validation.stockInvalid');
-  const minOrder = Number(draft.minOrder);
-  if (!Number.isInteger(minOrder) || minOrder < 1) return t('validation.minOrderInvalid');
-  const threshold = Number(draft.lowStockThreshold);
-  if (draft.lowStockThreshold.trim() === '' || !Number.isInteger(threshold) || threshold < 0) {
-    return t('validation.thresholdInvalid');
+    if (draft.compareAtPrice.trim() !== '') {
+      const compareAtPrice = Number(draft.compareAtPrice);
+      if (!Number.isInteger(compareAtPrice) || compareAtPrice < 0) {
+        return t('validation.priceInvalid');
+      }
+      if (compareAtPrice < price) return t('admin.comparePriceInvalid');
+    }
+    const stock = Number(draft.stock);
+    if (draft.stock.trim() === '' || !Number.isInteger(stock) || stock < 0) {
+      return t('validation.stockInvalid');
+    }
+    const minOrder = Number(draft.minOrder);
+    if (draft.minOrder.trim() === '' || !Number.isInteger(minOrder) || minOrder < 1) {
+      return t('validation.minOrderInvalid');
+    }
   }
   return null;
 }
@@ -136,53 +117,133 @@ export function AdminProductCreateForm({
   language,
   onCreated,
   onCancel,
+  onCategoryCreated,
 }: {
   categories: Category[];
   language: AppLanguage;
   onCreated: (product: Product) => void;
   onCancel: () => void;
+  /** Lets the product list reuse a category created from this form. */
+  onCategoryCreated?: (category: Category) => void;
 }) {
   const { t } = useTranslation();
   const router = useRouter();
 
+  const [categoryOptions, setCategoryOptions] = useState<Category[]>(categories);
   const [draft, setDraft] = useState<ProductDraft>(() => emptyDraft(categories[0]?.id ?? ''));
   const [skuEdited, setSkuEdited] = useState(false);
-  const [referenceTerm, setReferenceTerm] = useState('');
-  const [pickedReferenceId, setPickedReferenceId] = useState<string | null>(null);
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [variants, setVariants] = useState<VariantEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const referenceResults = useMemo(() => searchReferenceCatalog(referenceTerm), [referenceTerm]);
-  // Preview of the SKU the server will generate while the SKU box is untouched.
-  const skuPreviewValue = skuPreview(`${draft.brand} ${draft.nameEn || draft.nameId}`);
+  const skuPreviewValue = skuPreview(`${draft.brand} ${draft.nameId}`);
+  const hasVariants = variants.length > 0;
 
   function patch(next: Partial<ProductDraft>) {
     setDraft((current) => ({ ...current, ...next }));
   }
 
-  function applyReference(reference: ReferenceProduct) {
-    const category = findCategory(categories, reference);
-    setPickedReferenceId(reference.id);
-    setSkuEdited(false);
-    patch({
-      nameId: reference.name,
-      nameEn: reference.name,
-      brand: reference.brand,
-      materialType: reference.materialType,
-      unit: reference.unit,
-      descriptionId: reference.description,
-      descriptionEn: '',
-      ...(category ? { categoryId: category.id } : {}),
+  function handleCategoryCreated(category: Category) {
+    setCategoryOptions((current) =>
+      current.some((item) => item.id === category.id) ? current : [...current, category],
+    );
+    onCategoryCreated?.(category);
+    patch({ categoryId: category.id });
+  }
+
+  function addVariant() {
+    setVariants((current) => [
+      ...current,
+      { key: entryKey(), draft: emptyVariantDraft(), images: [], collapsed: false },
+    ]);
+  }
+
+  function removeVariant(key: string) {
+    setVariants((current) => {
+      const target = current.find((entry) => entry.key === key);
+      target?.images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+      return current.filter((entry) => entry.key !== key);
     });
+  }
+
+  function moveVariant(index: number, delta: number) {
+    setVariants((current) => {
+      const target = index + delta;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  }
+
+  function toggleVariant(key: string) {
+    setVariants((current) =>
+      current.map((entry) =>
+        entry.key === key ? { ...entry, collapsed: !entry.collapsed } : entry,
+      ),
+    );
+  }
+
+  function updateVariantField(key: string, nextPatch: Partial<VariantFormDraft>) {
+    setVariants((current) =>
+      current.map((entry) =>
+        entry.key === key ? { ...entry, draft: { ...entry.draft, ...nextPatch } } : entry,
+      ),
+    );
+  }
+
+  function updateVariantImages(key: string, nextImages: PendingImage[]) {
+    setVariants((current) =>
+      current.map((entry) => (entry.key === key ? { ...entry, images: nextImages } : entry)),
+    );
+  }
+
+  /** Parent values derived from the variants (price/stock pools stay in sync). */
+  function derivedPricing(): {
+    price: number;
+    compareAtPrice: number | null;
+    stock: number;
+    minOrder: number;
+  } {
+    const prices = variants.map((entry) => Number(entry.draft.price));
+    const price = Math.min(...prices);
+    const cheapest = variants.reduce(
+      (min, entry) => (Number(entry.draft.price) < Number(min.draft.price) ? entry : min),
+      variants[0],
+    );
+    const cheapestCompare = cheapest.draft.comparePrice.trim();
+    const compareAtPrice =
+      cheapestCompare !== '' && Number(cheapestCompare) > price ? Number(cheapestCompare) : null;
+    const stock = variants.reduce((total, entry) => total + Number(entry.draft.stock), 0);
+    const minOrder = Math.min(...variants.map((entry) => Number(entry.draft.minOrder)));
+    return { price, compareAtPrice, stock, minOrder };
   }
 
   async function handleSubmit() {
     if (isSaving) return;
 
-    const validationError = validateDraft(draft, skuEdited, t);
-    if (validationError) {
-      setError(validationError);
+    const mainError = validateMain(draft, skuEdited, hasVariants, t);
+    if (mainError) {
+      setError(mainError);
       return;
+    }
+
+    for (let index = 0; index < variants.length; index += 1) {
+      const variantError = validateVariantDraft(variants[index].draft, t);
+      if (variantError) {
+        setError(`${t('admin.newVariant')} ${index + 1}: ${variantError}`);
+        return;
+      }
+    }
+
+    if (hasVariants) {
+      const names = variants.map((entry) => entry.draft.nameId.trim().toLowerCase());
+      if (new Set(names).size !== names.length) {
+        setError(t('admin.variantNameExists'));
+        return;
+      }
     }
 
     setIsSaving(true);
@@ -190,38 +251,53 @@ export function AdminProductCreateForm({
 
     try {
       const typedSku = draft.sku.trim().toUpperCase();
-      const created = await apiFetch<Product>('/api/admin/products', {
-        method: 'POST',
-        body: JSON.stringify({
+      // With variants the parent price/stock are derived; without variants the
+      // main product boxes are used exactly as before.
+      const pricing = hasVariants
+        ? derivedPricing()
+        : {
+            price: Number(draft.price),
+            compareAtPrice:
+              draft.compareAtPrice.trim() === '' ? null : Number(draft.compareAtPrice),
+            stock: Number(draft.stock),
+            minOrder: Number(draft.minOrder),
+          };
+
+      // Product, main photos, variants and variant photos travel in ONE request
+      // so the server can store the whole bundle atomically.
+      const payload = {
+        product: {
           categoryId: draft.categoryId,
           ...(skuEdited && typedSku !== '' ? { sku: typedSku } : {}),
           nameId: draft.nameId.trim(),
-          nameEn: draft.nameEn.trim(),
-          descriptionId: draft.descriptionId.trim(),
-          descriptionEn: draft.descriptionEn.trim(),
-          price: Number(draft.price),
-          compareAtPrice:
-            draft.compareAtPrice.trim() === '' ? null : Number(draft.compareAtPrice),
-          costPrice: draft.costPrice.trim() === '' ? null : Number(draft.costPrice),
+          descriptionId: draft.descriptionId.trim() === '' ? null : draft.descriptionId.trim(),
+          price: pricing.price,
+          compareAtPrice: pricing.compareAtPrice,
           unit: draft.unit,
-          priceUnit: draft.priceUnit === '' ? null : draft.priceUnit,
-          stockUnit: draft.stockUnit === '' ? null : draft.stockUnit,
-          stock: Number(draft.stock),
-          minOrder: Number(draft.minOrder),
-          lowStockThreshold: Number(draft.lowStockThreshold),
+          stock: pricing.stock,
+          minOrder: pricing.minOrder,
           materialType: draft.materialType.trim() === '' ? null : draft.materialType.trim(),
           brand: draft.brand.trim() === '' ? null : draft.brand.trim(),
-          isActive: draft.isActive,
-          isVisible: draft.isVisible,
-          isFeatured: draft.isFeatured,
-        }),
+        },
+        variants: variants.map((entry) => variantPayloadFromDraft(entry.draft)),
+      };
+
+      const form = new FormData();
+      form.append('payload', JSON.stringify(payload));
+      images.forEach((image) => form.append('images', image.file));
+      variants.forEach((entry, index) => {
+        entry.images.forEach((image) => form.append(`variantImages:${index}`, image.file));
       });
+
+      const created = await apiFetchForm<Product>('/api/admin/products', form);
 
       onCreated(created);
       toast.success(t('admin.productCreated'));
-      router.refresh();
+      router.push(`/admin/products/${created.id}`);
     } catch (submitError) {
-      setError(resolveApiError(submitError, t));
+      const message = resolveApiError(submitError, t);
+      setError(message);
+      toast.error(message);
     } finally {
       setIsSaving(false);
     }
@@ -239,104 +315,20 @@ export function AdminProductCreateForm({
 
       <p className="text-xs text-muted-foreground">{t('admin.newProductDesc')}</p>
 
-      <section className="space-y-3 rounded-lg border border-dashed border-border p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="space-y-0.5">
-            <h4 className="text-sm font-semibold">{t('admin.referenceTitle')}</h4>
-            <p className="text-xs text-muted-foreground">{t('admin.referenceDesc')}</p>
-          </div>
-          <Badge variant="outline">{t('admin.referenceBadge')}</Badge>
-        </div>
-
-        <div className="relative">
-          <PackageSearch
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            value={referenceTerm}
-            onChange={(event) => setReferenceTerm(event.target.value)}
-            placeholder={t('admin.referenceSearchPlaceholder')}
-            aria-label={t('admin.referenceSearchPlaceholder')}
-            className="pl-9"
-          />
-        </div>
-
-        {referenceResults.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t('admin.referenceEmpty')}</p>
-        ) : (
-          <ul className="grid max-h-80 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-            {referenceResults.map((reference) => {
-              const isPicked = pickedReferenceId === reference.id;
-              return (
-                <li key={reference.id}>
-                  <button
-                    type="button"
-                    onClick={() => applyReference(reference)}
-                    aria-pressed={isPicked}
-                    className={cn(
-                      'flex w-full items-center gap-3 rounded-md border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      isPicked
-                        ? 'border-foreground bg-secondary'
-                        : 'border-border hover:bg-secondary',
-                    )}
-                  >
-                    <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded">
-                      <Image
-                        src={reference.image}
-                        alt=""
-                        fill
-                        sizes="56px"
-                        className="object-cover"
-                        unoptimized
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{reference.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {reference.brand} · {reference.category}
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {reference.materialType}
-                      </span>
-                    </span>
-                    {isPicked ? (
-                      <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        <p className="text-xs text-muted-foreground">{t('admin.referenceHint')}</p>
-      </section>
-
       <div className="grid gap-4 md:grid-cols-2">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground md:col-span-2">
           {t('admin.formSectionInfo')}
         </h4>
-        <div>
-          <Label htmlFor="new-product-name-id" required>
-            {t('admin.productNameId')}
+        <div className="md:col-span-2">
+          <Label htmlFor="new-product-name" required>
+            {t('admin.productName')}
           </Label>
           <Input
-            id="new-product-name-id"
+            id="new-product-name"
             value={draft.nameId}
             onChange={(event) => patch({ nameId: event.target.value })}
-            placeholder="Cat Tembok Interior 5 kg"
-          />
-        </div>
-        <div>
-          <Label htmlFor="new-product-name-en" required>
-            {t('admin.productNameEn')}
-          </Label>
-          <Input
-            id="new-product-name-en"
-            value={draft.nameEn}
-            onChange={(event) => patch({ nameEn: event.target.value })}
-            placeholder="Interior Wall Paint 5 kg"
+            placeholder={t('admin.productNamePlaceholder')}
+            maxLength={120}
           />
         </div>
         <div>
@@ -353,20 +345,15 @@ export function AdminProductCreateForm({
           <Label htmlFor="new-product-category" required>
             {t('admin.productCategory')}
           </Label>
-          <Select
+          <CategoryPicker
             id="new-product-category"
+            categories={categoryOptions}
             value={draft.categoryId}
-            onChange={(event) => patch({ categoryId: event.target.value })}
-          >
-            {categories.length === 0 ? (
-              <option value="">{t('admin.productCategoryEmpty')}</option>
-            ) : null}
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {localized(language, category.name_id, category.name_en)}
-              </option>
-            ))}
-          </Select>
+            onChange={(categoryId) => patch({ categoryId })}
+            onCategoryCreated={handleCategoryCreated}
+            language={language}
+            disabled={isSaving}
+          />
         </div>
         <div>
           <Label htmlFor="new-product-material">{t('admin.productMaterialType')}</Label>
@@ -395,26 +382,6 @@ export function AdminProductCreateForm({
           />
           <p className="mt-1 text-xs text-muted-foreground">{t('admin.skuAutoHint')}</p>
         </div>
-        <div className="md:col-span-2">
-          <Label htmlFor="new-product-desc-id">{t('admin.productDescriptionId')}</Label>
-          <Textarea
-            id="new-product-desc-id"
-            rows={3}
-            value={draft.descriptionId}
-            onChange={(event) => patch({ descriptionId: event.target.value })}
-            maxLength={2000}
-          />
-        </div>
-        <div className="md:col-span-2">
-          <Label htmlFor="new-product-desc-en">{t('admin.productDescriptionEn')}</Label>
-          <Textarea
-            id="new-product-desc-en"
-            rows={3}
-            value={draft.descriptionEn}
-            onChange={(event) => patch({ descriptionEn: event.target.value })}
-            maxLength={2000}
-          />
-        </div>
         <div>
           <Label htmlFor="new-product-unit" required>
             {t('admin.productUnit')}
@@ -431,167 +398,344 @@ export function AdminProductCreateForm({
             ))}
           </Select>
         </div>
+        <div className="md:col-span-2">
+          <Label htmlFor="new-product-desc">{t('admin.productDescriptionId')}</Label>
+          <Textarea
+            id="new-product-desc"
+            rows={3}
+            value={draft.descriptionId}
+            onChange={(event) => patch({ descriptionId: event.target.value })}
+            maxLength={2000}
+          />
+        </div>
+        <div className="md:col-span-2">
+          <AdminImagePicker
+            label={t('admin.productImages')}
+            hint={t('admin.productImagesHint')}
+            images={images}
+            onChange={setImages}
+          />
+        </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground md:col-span-2">
-          {t('admin.formSectionPricing')}
-        </h4>
-        <div>
-          <Label htmlFor="new-product-cost">{t('admin.costPrice')}</Label>
-          <Input
-            id="new-product-cost"
-            type="number"
-            min={0}
-            step={1000}
-            inputMode="numeric"
-            placeholder="-"
-            value={draft.costPrice}
-            onChange={(event) => patch({ costPrice: event.target.value })}
-          />
-          <p className="mt-1 text-xs text-muted-foreground">{t('admin.costPriceHint')}</p>
-        </div>
-        <div>
-          <Label htmlFor="new-product-price" required>
-            {t('admin.price')}
-          </Label>
-          <Input
-            id="new-product-price"
-            type="number"
-            min={0}
-            step={1000}
-            inputMode="numeric"
-            value={draft.price}
-            onChange={(event) => patch({ price: event.target.value })}
-          />
-        </div>
-        <div>
-          <Label htmlFor="new-product-compare">{t('admin.compareAtPrice')}</Label>
-          <Input
-            id="new-product-compare"
-            type="number"
-            min={0}
-            step={1000}
-            inputMode="numeric"
-            placeholder="-"
-            value={draft.compareAtPrice}
-            onChange={(event) => patch({ compareAtPrice: event.target.value })}
-          />
-        </div>
-        <div>
-          <Label htmlFor="new-product-price-unit">{t('admin.priceUnit')}</Label>
-          <Select
-            id="new-product-price-unit"
-            value={draft.priceUnit}
-            onChange={(event) => patch({ priceUnit: event.target.value as '' | ProductUnit })}
+      {/* Variants are always available: the section must be visible the moment the
+          form opens, never gated behind saving the product first. */}
+      <section className="space-y-3 rounded-lg border border-border p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-0.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {t('admin.productVariantsTitle')}
+              </h4>
+              <p className="text-xs text-muted-foreground">{t('admin.productVariantsDesc')}</p>
+            </div>
+            <Badge variant="outline">{t('admin.variantCount', { count: variants.length })}</Badge>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={addVariant}
+            disabled={isSaving}
+            className="w-full border-dashed sm:w-auto"
           >
-            <option value="">{t('admin.unitInherit', { unit: t(`units.${draft.unit}`) })}</option>
-            {PRODUCT_UNITS.map((unit) => (
-              <option key={unit} value={unit}>
-                {t(`units.${unit}`)}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t('admin.addVariant')}
+          </Button>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground md:col-span-2">
-          {t('admin.formSectionStock')}
-        </h4>
-        <div>
-          <Label htmlFor="new-product-stock" required>
-            {t('admin.stock')}
-          </Label>
-          <Input
-            id="new-product-stock"
-            type="number"
-            min={0}
-            step={1}
-            inputMode="numeric"
-            value={draft.stock}
-            onChange={(event) => patch({ stock: event.target.value })}
-          />
-        </div>
-        <div>
-          <Label htmlFor="new-product-stock-unit">{t('admin.stockUnit')}</Label>
-          <Select
-            id="new-product-stock-unit"
-            value={draft.stockUnit}
-            onChange={(event) => patch({ stockUnit: event.target.value as '' | ProductUnit })}
-          >
-            <option value="">{t('admin.unitInherit', { unit: t(`units.${draft.unit}`) })}</option>
-            {PRODUCT_UNITS.map((unit) => (
-              <option key={unit} value={unit}>
-                {t(`units.${unit}`)}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div>
-          <Label htmlFor="new-product-min-order" required>
-            {t('admin.minOrder')}
-          </Label>
-          <Input
-            id="new-product-min-order"
-            type="number"
-            min={1}
-            step={1}
-            inputMode="numeric"
-            value={draft.minOrder}
-            onChange={(event) => patch({ minOrder: event.target.value })}
-          />
-        </div>
-        <div>
-          <Label htmlFor="new-product-threshold" required>
-            {t('admin.lowStockThreshold')}
-          </Label>
-          <Input
-            id="new-product-threshold"
-            type="number"
-            min={0}
-            step={1}
-            inputMode="numeric"
-            value={draft.lowStockThreshold}
-            onChange={(event) => patch({ lowStockThreshold: event.target.value })}
-          />
-        </div>
-      </div>
+          {variants.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {t('admin.noVariantsTitle')} — {t('admin.noVariantsDesc')}
+            </p>
+          ) : (
+            <ul className="space-y-4">
+              {variants.map((entry, index) => (
+                <li
+                  key={entry.key}
+                  className="space-y-4 rounded-lg border border-border bg-secondary/20 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h5 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                      <span>
+                        {t('admin.newVariant')} {index + 1}
+                      </span>
+                      {entry.draft.nameId.trim() !== '' ? (
+                        <span className="truncate font-normal text-muted-foreground">
+                          {entry.draft.nameId.trim()}
+                        </span>
+                      ) : null}
+                    </h5>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="px-2"
+                        onClick={() => toggleVariant(entry.key)}
+                        disabled={isSaving}
+                        aria-label={
+                          entry.collapsed ? t('admin.expandVariant') : t('admin.collapseVariant')
+                        }
+                        title={
+                          entry.collapsed ? t('admin.expandVariant') : t('admin.collapseVariant')
+                        }
+                        aria-expanded={!entry.collapsed}
+                      >
+                        {entry.collapsed ? (
+                          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="px-2"
+                        onClick={() => moveVariant(index, -1)}
+                        disabled={index === 0 || isSaving}
+                        aria-label={t('admin.moveVariantUp')}
+                        title={t('admin.moveVariantUp')}
+                      >
+                        <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="px-2"
+                        onClick={() => moveVariant(index, 1)}
+                        disabled={index === variants.length - 1 || isSaving}
+                        aria-label={t('admin.moveVariantDown')}
+                        title={t('admin.moveVariantDown')}
+                      >
+                        <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="px-2 text-destructive hover:text-destructive"
+                        onClick={() => removeVariant(entry.key)}
+                        disabled={isSaving}
+                        aria-label={t('admin.variantDelete')}
+                        title={t('admin.variantDelete')}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
 
-      <div className="space-y-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {t('admin.formSectionStatus')}
-        </h4>
-        <div className="flex flex-wrap items-center gap-5">
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={draft.isActive}
-              onChange={(event) => patch({ isActive: event.target.checked })}
-              className="h-4 w-4 accent-primary"
+                  {entry.collapsed ? null : (
+                    <>
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="sm:col-span-2 lg:col-span-2">
+                          <Label htmlFor={`variant-name-${entry.key}`} required>
+                            {t('admin.variantNameId')}
+                          </Label>
+                          <Input
+                            id={`variant-name-${entry.key}`}
+                            value={entry.draft.nameId}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, { nameId: event.target.value })
+                            }
+                            placeholder={t('admin.variantNamePlaceholder')}
+                            maxLength={40}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`variant-sku-${entry.key}`}>
+                            {t('admin.variantSku')}
+                          </Label>
+                          <Input
+                            id={`variant-sku-${entry.key}`}
+                            value={entry.draft.sku}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, {
+                                sku: event.target.value.toUpperCase(),
+                              })
+                            }
+                            placeholder={t('admin.variantSkuPlaceholder')}
+                            className="uppercase"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-3">
+                          <AdminImagePicker
+                            label={t('admin.variantImages')}
+                            images={entry.images}
+                            onChange={(nextImages) => updateVariantImages(entry.key, nextImages)}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`variant-price-${entry.key}`} required>
+                            {t('admin.variantPrice')}
+                          </Label>
+                          <Input
+                            id={`variant-price-${entry.key}`}
+                            type="number"
+                            min={0}
+                            step={1000}
+                            inputMode="numeric"
+                            value={entry.draft.price}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, { price: event.target.value })
+                            }
+                            placeholder={t('admin.variantPricePlaceholder')}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`variant-compare-${entry.key}`}>
+                            {t('admin.variantComparePrice')}
+                          </Label>
+                          <Input
+                            id={`variant-compare-${entry.key}`}
+                            type="number"
+                            min={0}
+                            step={1000}
+                            inputMode="numeric"
+                            placeholder="-"
+                            value={entry.draft.comparePrice}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, { comparePrice: event.target.value })
+                            }
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`variant-stock-${entry.key}`} required>
+                            {t('admin.variantStock')}
+                          </Label>
+                          <Input
+                            id={`variant-stock-${entry.key}`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            inputMode="numeric"
+                            value={entry.draft.stock}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, { stock: event.target.value })
+                            }
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`variant-min-order-${entry.key}`} required>
+                            {t('admin.variantMinOrder')}
+                          </Label>
+                          <Input
+                            id={`variant-min-order-${entry.key}`}
+                            type="number"
+                            min={1}
+                            step={1}
+                            inputMode="numeric"
+                            value={entry.draft.minOrder}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, { minOrder: event.target.value })
+                            }
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Label htmlFor={`variant-desc-${entry.key}`}>
+                            {t('admin.variantDescription')}
+                          </Label>
+                          <Textarea
+                            id={`variant-desc-${entry.key}`}
+                            rows={2}
+                            value={entry.draft.description}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, { description: event.target.value })
+                            }
+                            placeholder={t('admin.variantDescriptionPlaceholder')}
+                            maxLength={2000}
+                          />
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={entry.draft.isActive}
+                          onChange={(event) =>
+                            updateVariantField(entry.key, { isActive: event.target.checked })
+                          }
+                          className="h-4 w-4 accent-primary"
+                        />
+                        {t('admin.variantActiveLabel')}
+                      </label>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+      {hasVariants ? (
+        <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+          {t('admin.productPriceDerivedHint')}
+        </p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-0.5 md:col-span-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {t('admin.productPriceSection')}
+            </h4>
+            <p className="text-xs text-muted-foreground">{t('admin.productPriceSectionHint')}</p>
+          </div>
+          <div>
+            <Label htmlFor="new-product-price" required>
+              {t('admin.price')}
+            </Label>
+            <Input
+              id="new-product-price"
+              type="number"
+              min={0}
+              step={1000}
+              inputMode="numeric"
+              value={draft.price}
+              onChange={(event) => patch({ price: event.target.value })}
             />
-            {t('admin.productActiveLabel')}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={draft.isVisible}
-              onChange={(event) => patch({ isVisible: event.target.checked })}
-              className="h-4 w-4 accent-primary"
+          </div>
+          <div>
+            <Label htmlFor="new-product-compare">{t('admin.compareAtPrice')}</Label>
+            <Input
+              id="new-product-compare"
+              type="number"
+              min={0}
+              step={1000}
+              inputMode="numeric"
+              placeholder="-"
+              value={draft.compareAtPrice}
+              onChange={(event) => patch({ compareAtPrice: event.target.value })}
             />
-            {t('admin.productVisibleLabel')}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={draft.isFeatured}
-              onChange={(event) => patch({ isFeatured: event.target.checked })}
-              className="h-4 w-4 accent-primary"
+          </div>
+          <div>
+            <Label htmlFor="new-product-stock" required>
+              {t('admin.stock')}
+            </Label>
+            <Input
+              id="new-product-stock"
+              type="number"
+              min={0}
+              step={1}
+              inputMode="numeric"
+              value={draft.stock}
+              onChange={(event) => patch({ stock: event.target.value })}
             />
-            {t('admin.productFeaturedLabel')}
-          </label>
+          </div>
+          <div>
+            <Label htmlFor="new-product-min-order" required>
+              {t('admin.minOrder')}
+            </Label>
+            <Input
+              id="new-product-min-order"
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              value={draft.minOrder}
+              onChange={(event) => patch({ minOrder: event.target.value })}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       <FieldError message={error} />
 
@@ -599,7 +743,7 @@ export function AdminProductCreateForm({
         type="button"
         onClick={() => void handleSubmit()}
         isLoading={isSaving}
-        disabled={categories.length === 0}
+        disabled={isSaving}
       >
         <Save className="h-4 w-4" aria-hidden="true" />
         {t('admin.createProduct')}
@@ -607,3 +751,4 @@ export function AdminProductCreateForm({
     </div>
   );
 }
+

@@ -69,3 +69,12 @@ export const supportsProductMerchandising = createProbe(
   '[schema] products merchandising columns are missing — apply ' +
     'supabase/migrations/0009_product_merchandising.sql. Using legacy product columns until then.',
 );
+
+/** 0010: variant detail columns (`description`, `compare_price`, `min_order`). */
+export const supportsVariantDetails = createProbe(
+  'product_variants',
+  'min_order',
+  '[schema] product_variants detail columns are missing — apply ' +
+    'supabase/migrations/0010_product_variant_details.sql. Variant descriptions, compare ' +
+    'prices and minimum orders stay disabled until then.',
+);

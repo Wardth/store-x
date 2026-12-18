@@ -12,4 +12,8 @@
  *
  * Server-only. Never import this module from a client component.
  */
-export { supportsProductVariants, supportsProductMerchandising } from '@/lib/schema-support';
+export {
+  supportsProductVariants,
+  supportsProductMerchandising,
+  supportsVariantDetails,
+} from '@/lib/schema-support';

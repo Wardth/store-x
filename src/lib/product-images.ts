@@ -6,7 +6,8 @@
  * server-only imports.
  */
 export const PRODUCT_IMAGE_BUCKET = 'products';
-export const PRODUCT_IMAGE_MAX_COUNT = 8;
+/** Owner rule: a main product and each variant carry at most 3 photos. */
+export const PRODUCT_IMAGE_MAX_COUNT = 3;
 export const PRODUCT_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 
 export const PRODUCT_IMAGE_ALLOWED_TYPES = [

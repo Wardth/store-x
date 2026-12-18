@@ -13,7 +13,12 @@ import { apiFetch, resolveApiError } from '@/lib/api-client';
 import { emitCartUpdated } from '@/lib/cart-events';
 import type { AppLanguage } from '@/i18n/config';
 import { localized, money } from '@/lib/localized';
-import { getLineImage, getVariantPrice, maxVariantQuantity } from '@/lib/product';
+import {
+  getLineImage,
+  getVariantMinOrder,
+  getVariantPrice,
+  maxVariantQuantity,
+} from '@/lib/product';
 import { cn } from '@/lib/utils';
 import type { Cart, CartItem } from '@/types';
 
@@ -27,7 +32,7 @@ export function CartLine({ item, language }: { item: CartItem; language: AppLang
   const variantName = variant ? localized(language, variant.name_id, variant.name_en) : null;
   const image = getLineImage(product, variant);
   const unitPrice = getVariantPrice(product, variant);
-  const minOrder = Math.max(1, product.min_order);
+  const minOrder = getVariantMinOrder(product, variant);
   const stockCeiling = maxVariantQuantity(product, variant);
   const maxQuantity = Math.max(minOrder, stockCeiling);
   const lineTotal = unitPrice * item.quantity;

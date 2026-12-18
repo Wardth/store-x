@@ -18,6 +18,9 @@ supabase/
     0007_product_storage.sql   bucket Storage publik `products` + policy baca
     0008_product_variants.sql  product_variants + variant_images, harga/stok per warna
     0009_product_merchandising.sql harga modal, satuan harga/stok, batas stok, is_visible
+    0010_product_variant_details.sql deskripsi varian, harga coret, minimum pembelian + place_order()
+    0011_dynamic_categories.sql nama kategori unik (case-insensitive), gabung duplikat lama
+  APPLY_VARIANTS_0008_0011.sql  gabungan verbatim 0008–0011 untuk sekali tempel di SQL Editor
   seed.sql                     data contoh (6 kategori, 13 produk, 3 promo, 2 kendaraan, 4 jam)
 ```
 
@@ -34,14 +37,17 @@ supabase db reset         # lokal: apply migrations + seed.sql
 
 ### Opsi B — SQL Editor
 
-Jalankan berurutan di dashboard Supabase: `0001` sampai `0009`, lalu `seed.sql`.
+Jalankan berurutan di dashboard Supabase: `0001` sampai `0011`, lalu `seed.sql`.
+Jika `0001`–`0007` sudah terpasang dan hanya varian yang belum ada, cukup tempel
+**sekali** isi `supabase/APPLY_VARIANTS_0008_0011.sql` (gabungan verbatim
+`0008`–`0011`) lalu klik **Run**.
 Migrasi bersifat **append-only**: jangan mengubah file yang sudah pernah
-diterapkan, buat file baru `0010_*.sql`.
+diterapkan, buat file baru `0012_*.sql`.
 
 ### Validasi tanpa Supabase / Docker
 
-`npm run test:db` menerapkan kesembilan file SQL (delapan migrasi + seed) ke
-PostgreSQL in-memory (PGlite), lalu memeriksa 57 perilaku: trigger keranjang dan
+`npm run test:db` menerapkan seluruh file SQL (`0001..0011` + seed) ke
+PostgreSQL in-memory (PGlite), lalu memeriksa 64 perilaku: trigger keranjang dan
 constraint satu keranjang per profil (`carts.profile_id` unik),
 profil email-only (email unik, phone nullable, kontak wajib), matematika `quote_cart()`
 (diskon, tarif kendaraan, ongkir gratis, batas minimum), snapshot kendaraan dan
@@ -155,7 +161,7 @@ memakai placeholder sampai foto asli diunggah. Mode demo tidak memakai bucket;
 seed in-memory sudah membawa beberapa foto SVG dummy untuk produk unggulan
 (`src/lib/demo/dummy-images.ts`). Panel owner (`/admin/products`) mengunggah foto
 ke bucket Storage publik bernama `products` lewat
-`POST /api/admin/products/images` (maks. 8 foto/produk, 4 MB/foto,
+`POST /api/admin/products/images` (maks. 3 foto/produk dan 3 foto/varian, 4 MB/foto,
 JPG/PNG/WEBP/AVIF). Migrasi `0007_product_storage.sql` membuat bucket tersebut
 sekaligus policy `select` publik untuk bucket `products` (aman/no-op di PGlite).
 Bila perlu membuat ulang manual lewat Dashboard → Storage / SQL:
@@ -215,6 +221,45 @@ tetap melihat semua produk. Sebelum 0008/0009 diterapkan, service mendeteksi
 skema lewat `supportsProductVariants()` / `supportsProductMerchandising()`
 (`src/lib/schema-support.ts`) dan memakai query versi lama agar katalog serta
 panel admin tetap berjalan.
+
+## Detail varian produk (0010)
+
+`0010_product_variant_details.sql` melengkapi data tiap varian:
+
+| Kolom | Arti |
+| --- | --- |
+| `description` | deskripsi khusus varian (opsional, maks. 2000 karakter) |
+| `compare_price` | harga coret varian (tampilan saja; keranjang tetap memakai `coalesce(price, products.price)`) |
+| `min_order` | minimum pembelian per varian (default 1) |
+
+`place_order()` didefinisikan ulang dengan signature yang sama sehingga cek
+minimum pembelian mengikuti varian terpilih
+(`coalesce(v.min_order, p.min_order)`), dan `restore_order_stock()` tetap
+mengembalikan stok ke pool varian. Service admin menyinkronkan baris produk
+induk (`stock` = total stok varian, `price` = harga varian termurah,
+`min_order` = minimum terkecil, `compare_at_price` dari varian termurah) setiap
+kali varian dibuat, diubah, atau dihapus, sehingga pool stok produk di
+`place_order()` selalu cukup untuk semua varian. Tanpa 0010, service memakai
+`supportsVariantDetails()` dan melewati kolom baru tanpa error.
+
+## Kategori dinamis (0011)
+
+Owner dapat membuat kategori langsung dari form Tambah Produk
+(`POST /api/admin/categories`). `0011_dynamic_categories.sql`:
+
+* menggabungkan kategori lama yang namanya sama tanpa membedakan huruf
+  besar/kecil/spasi tepi (produk yang menunjuk duplikat dipindahkan ke baris
+  yang dipertahankan, lalu baris duplikat dihapus);
+* membuat unique index `categories_name_ci_key` pada
+  `lower(btrim(name_id))` sehingga dua request bersamaan tidak bisa menyimpan
+  kategori yang sama dua kali.
+
+Slug tetap unik lewat `categories_slug_key`; service admin menambahkan akhiran
+`-2`, `-3`, ... bila slug sudah terpakai. `products.category_id` sudah
+mereferensikan `categories(id) on delete restrict` sejak 0001, sehingga kategori
+yang masih dipakai produk tidak bisa dihapus. Tanpa 0011, service tetap
+memeriksa duplikat di aplikasi (kategori yang sudah ada dikembalikan apa
+adanya), hanya jaminan balapan (race) tingkat database yang belum aktif.
 
 ## Catatan operasional
 

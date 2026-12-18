@@ -228,7 +228,7 @@ export async function addCartItem(
 
   if (variantId && (!variant || !variant.is_active)) throw new AppError('product_not_found');
 
-  const minOrder = Math.max(1, product.min_order);
+  const minOrder = Math.max(1, variant ? (variant.min_order ?? product.min_order) : product.min_order);
   const ceiling = lineStockCeiling({ product, variant });
   if (ceiling < minOrder) throw new AppError('out_of_stock');
 
@@ -298,7 +298,7 @@ export async function updateCartItem(
   const product = await getActiveProduct(productId);
   const variant = variantId ? await getVariant(productId, variantId) : null;
 
-  const minOrder = Math.max(1, product.min_order);
+  const minOrder = Math.max(1, variant ? (variant.min_order ?? product.min_order) : product.min_order);
   const ceiling =
     variantId && variant && variant.is_active
       ? Math.min(product.stock, variant.stock)

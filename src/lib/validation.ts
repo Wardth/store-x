@@ -176,6 +176,51 @@ const adminMaterialTypeSchema = z
 export const adminProductUpdateSchema = z
   .object({
     productId: idSchema('errors.productNotFound'),
+    categoryId: idSchema('validation.required').optional(),
+    /** Blank SKU keeps the stored value. */
+    sku: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z
+        .string()
+        .transform((value) => sanitizeText(value).toUpperCase())
+        .pipe(
+          z
+            .string()
+            .min(2, 'validation.skuInvalid')
+            .max(40, 'validation.skuInvalid')
+            .regex(/^[A-Z0-9._-]+$/, 'validation.skuInvalid'),
+        )
+        .optional(),
+    ),
+    nameId: z
+      .string()
+      .transform((value) => sanitizeText(value))
+      .pipe(z.string().min(3, 'validation.nameMin').max(120, 'validation.nameMax'))
+      .optional(),
+    nameEn: z
+      .string()
+      .transform((value) => sanitizeText(value))
+      .pipe(z.string().min(3, 'validation.nameMin').max(120, 'validation.nameMax'))
+      .optional(),
+    descriptionId: z
+      .string()
+      .transform((value) => sanitizeText(value))
+      .pipe(z.string().max(2000, 'validation.descriptionMax2000'))
+      .nullable()
+      .optional(),
+    descriptionEn: z
+      .string()
+      .transform((value) => sanitizeText(value))
+      .pipe(z.string().max(2000, 'validation.descriptionMax2000'))
+      .nullable()
+      .optional(),
+    unit: adminUnitSchema.optional(),
+    brand: z
+      .string()
+      .transform((value) => sanitizeText(value))
+      .pipe(z.string().max(60, 'validation.brandMax'))
+      .nullable()
+      .optional(),
     price: adminPriceSchema.optional(),
     compareAtPrice: adminPriceSchema.nullable().optional(),
     costPrice: adminPriceSchema.nullable().optional(),
@@ -201,6 +246,14 @@ export const adminProductUpdateSchema = z
   })
   .refine(
     (data) =>
+      data.categoryId !== undefined ||
+      data.sku !== undefined ||
+      data.nameId !== undefined ||
+      data.nameEn !== undefined ||
+      data.descriptionId !== undefined ||
+      data.descriptionEn !== undefined ||
+      data.brand !== undefined ||
+      data.unit !== undefined ||
       data.price !== undefined ||
       data.compareAtPrice !== undefined ||
       data.costPrice !== undefined ||
@@ -354,7 +407,8 @@ export const adminProductCreateSchema = z
     /** Optional: blank → server generates a unique SKU. */
     sku: optionalAdminSkuSchema,
     nameId: adminProductNameSchema,
-    nameEn: adminProductNameSchema,
+    /** Owner forms are Indonesian-only: a missing English name mirrors the Indonesian one. */
+    nameEn: adminProductNameSchema.optional(),
     descriptionId: adminLongTextSchema,
     descriptionEn: adminLongTextSchema,
     price: adminPriceSchema,
@@ -395,11 +449,13 @@ const adminVariantShape = {
   nameId: z
     .string({ required_error: 'validation.variantNameRequired' })
     .transform((value) => sanitizeText(value))
-    .pipe(z.string().min(1, 'validation.variantNameRequired').max(60, 'validation.nameMax')),
+    .pipe(z.string().min(1, 'validation.variantNameRequired').max(40, 'validation.variantNameMax')),
+  /** Owner forms are Indonesian-only: a missing English name mirrors the Indonesian one. */
   nameEn: z
-    .string({ required_error: 'validation.variantNameRequired' })
+    .string()
     .transform((value) => sanitizeText(value))
-    .pipe(z.string().min(1, 'validation.variantNameRequired').max(60, 'validation.nameMax')),
+    .pipe(z.string().min(1, 'validation.variantNameRequired').max(40, 'validation.variantNameMax'))
+    .optional(),
   /** Optional: blank → server derives `<product sku>-<colour>`. */
   sku: optionalAdminSkuSchema,
   colorHex: z
@@ -409,7 +465,13 @@ const adminVariantShape = {
     .optional(),
   /** Null inherits `products.price`. */
   price: adminPriceSchema.nullable().optional(),
+  /** Display-only strike-through price (0010). */
+  comparePrice: adminPriceSchema.nullable().optional(),
   stock: adminStockSchema,
+  /** Minimum purchase quantity for this variant (0010). */
+  minOrder: adminMinOrderSchema.optional(),
+  /** Optional variant description (0010). */
+  description: adminLongTextSchema,
   sortOrder: z.number().int().min(0).max(999).optional(),
   isActive: z.boolean().optional(),
 };
@@ -417,6 +479,29 @@ const adminVariantShape = {
 export const adminVariantCreateSchema = z.object({
   productId: idSchema('errors.productNotFound'),
   ...adminVariantShape,
+});
+
+/**
+ * Single-request product creation: main product + every variant in one payload.
+ * Images travel in the same multipart request, so the whole product is stored
+ * atomically (see createAdminProductBundle in admin.service.ts).
+ */
+export const adminProductBundleSchema = z.object({
+  product: adminProductCreateSchema,
+  variants: z.array(z.object(adminVariantShape)).max(40).optional().default([]),
+});
+
+/** Owner form: inline category creation (`POST /api/admin/categories`). */
+export const adminCategoryCreateSchema = z.object({
+  name: z
+    .string({ required_error: 'validation.categoryNameRequired' })
+    .transform((value) => sanitizeText(value))
+    .pipe(
+      z
+        .string()
+        .min(1, 'validation.categoryNameRequired')
+        .max(60, 'validation.categoryNameMax'),
+    ),
 });
 
 export const adminVariantUpdateSchema = z
@@ -430,7 +515,10 @@ export const adminVariantUpdateSchema = z
       data.sku !== undefined ||
       data.colorHex !== undefined ||
       data.price !== undefined ||
+      data.comparePrice !== undefined ||
       data.stock !== undefined ||
+      data.minOrder !== undefined ||
+      data.description !== undefined ||
       data.sortOrder !== undefined ||
       data.isActive !== undefined,
     { message: 'validation.required' },

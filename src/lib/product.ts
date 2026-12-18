@@ -41,6 +41,57 @@ export function getVariantPrice(product: Product, variant?: ProductVariant | nul
   return product.price;
 }
 
+/** Strike-through price: the variant's own compare price, else the product's. */
+export function getVariantComparePrice(
+  product: Product,
+  variant?: ProductVariant | null,
+): number | null {
+  if (variant && variant.compare_price !== null && variant.compare_price !== undefined) {
+    return variant.compare_price;
+  }
+  return product.compare_at_price ?? null;
+}
+
+/** Minimum purchase quantity: the variant's own rule, else the product's. */
+export function getVariantMinOrder(product: Product, variant?: ProductVariant | null): number {
+  const raw = variant?.min_order ?? product.min_order;
+  return Math.max(1, raw);
+}
+
+export function getVariantDescription(variant?: ProductVariant | null): string | null {
+  const description = variant?.description?.trim();
+  return description ? description : null;
+}
+
+/** Cheapest active variant drives the catalogue card; simple products use their own price. */
+export function getProductCardPricing(product: Product): {
+  price: number;
+  compareAtPrice: number | null;
+  hasRange: boolean;
+} {
+  const variants = getActiveVariants(product);
+  if (variants.length === 0) {
+    return {
+      price: product.price,
+      compareAtPrice: product.compare_at_price ?? null,
+      hasRange: false,
+    };
+  }
+
+  const entries = variants.map((variant) => ({
+    price: getVariantPrice(product, variant),
+    compareAtPrice: getVariantComparePrice(product, variant),
+  }));
+  const lowest = entries.reduce((min, entry) => (entry.price < min.price ? entry : min), entries[0]);
+  const prices = entries.map((entry) => entry.price);
+
+  return {
+    price: lowest.price,
+    compareAtPrice: lowest.compareAtPrice,
+    hasRange: Math.min(...prices) !== Math.max(...prices),
+  };
+}
+
 export function getVariantImages(product: Product, variant: ProductVariant): GalleryImage[] {
   return sortImages(variant.variant_images ?? []).map((image) => ({
     id: image.id,
@@ -78,7 +129,7 @@ export function isProductPurchasable(product: Product): boolean {
 }
 
 export function isVariantPurchasable(product: Product, variant: ProductVariant): boolean {
-  const minOrder = Math.max(1, product.min_order);
+  const minOrder = getVariantMinOrder(product, variant);
   return (
     product.is_active &&
     variant.is_active &&

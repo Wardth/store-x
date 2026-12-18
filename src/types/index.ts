@@ -84,6 +84,10 @@ export interface ProductVariant {
   stock: number;
   is_active: boolean;
   sort_order: number;
+  /** Optional — added by migration 0010, so rows may lack them before it runs. */
+  description?: string | null;
+  compare_price?: number | null;
+  min_order?: number;
   created_at: string;
   updated_at: string;
   variant_images?: VariantImage[];

@@ -1,7 +1,7 @@
 /**
  * Database smoke test for the Supabase migrations.
  *
- * Runs 0001 -> 0009 + seed.sql against an in-memory PostgreSQL (PGlite), then
+ * Runs 0001 -> 0011 + seed.sql against an in-memory PostgreSQL (PGlite), then
  * exercises the money-critical paths: quote_cart(), place_order(), delivery
  * schedule snapshot/guards, colour variant pricing/stock, stock
  * reservation/restore, promo bookkeeping and RLS visibility for `anon`.
@@ -21,6 +21,8 @@ const SQL_FILES = [
   'supabase/migrations/0007_product_storage.sql',
   'supabase/migrations/0008_product_variants.sql',
   'supabase/migrations/0009_product_merchandising.sql',
+  'supabase/migrations/0010_product_variant_details.sql',
+  'supabase/migrations/0011_dynamic_categories.sql',
   'supabase/seed.sql',
 ];
 
@@ -689,6 +691,75 @@ async function main() {
     material_type: 'Cat',
     is_visible: false,
   });
+
+  // --- variant details (0010): description, compare price, min order --------
+  const variantDetailColumns = await one(
+    `select count(*)::int as n
+       from information_schema.columns
+      where table_name = 'product_variants'
+        and column_name in ('description', 'compare_price', 'min_order')`,
+  );
+  check('0010 variant detail columns exist', variantDetailColumns.n, 3);
+
+  const variantDetailDefaults = await one(
+    `select description, compare_price, min_order from product_variants where id = $1`,
+    [archivedVariant.id],
+  );
+  check('0010 variant detail defaults', variantDetailDefaults, {
+    description: null,
+    compare_price: null,
+    min_order: 1,
+  });
+
+  await db.query(
+    `update product_variants
+        set description = 'Motif batu alam', compare_price = 800000, min_order = 3
+      where id = $1`,
+    [archivedVariant.id],
+  );
+  const variantDetailSaved = await one(
+    `select description, compare_price::int as compare_price, min_order
+       from product_variants where id = $1`,
+    [archivedVariant.id],
+  );
+  check('0010 variant detail columns persist', variantDetailSaved, {
+    description: 'Motif batu alam',
+    compare_price: 800000,
+    min_order: 3,
+  });
+
+  const placeOrderMinOrder = await one(
+    `select pg_get_functiondef(
+              'public.place_order(uuid,uuid,text,text,uuid,numeric,date,text)'::regprocedure
+            ) like '%coalesce(v.min_order, p.min_order)%' as uses_variant_min_order`,
+  );
+  check('0010 place_order honours the variant minimum order', placeOrderMinOrder.uses_variant_min_order, true);
+
+  // --- 0011 dynamic categories: case-insensitive unique names ---------------
+  const categoryInsert = await one(
+    `insert into categories (slug, name_id, name_en)
+     values ('uji-kategori', 'Pipa & Plumbing', 'Pipa & Plumbing')
+     returning id`,
+  );
+  check('0011 category can be created', Boolean(categoryInsert.id), true);
+
+  let duplicateCategoryBlocked = false;
+  try {
+    await db.query(
+      `insert into categories (slug, name_id, name_en)
+       values ('uji-kategori-duplikat', '  pipa & plumbing ', 'Pipa 2')`,
+    );
+  } catch {
+    duplicateCategoryBlocked = true;
+  }
+  check(
+    '0011 category duplicate name rejected (case/space insensitive)',
+    duplicateCategoryBlocked,
+    true,
+  );
+
+  const categoryTotal = await one('select count(*)::int as n from categories');
+  check('0011 category count unchanged after duplicate attempt', categoryTotal.n, 7);
 
   // --- RLS: anon reads the active catalog only ------------------------------
   await db.exec(`

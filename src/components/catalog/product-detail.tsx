@@ -13,6 +13,9 @@ import {
   getActiveVariants,
   getGalleryImages,
   getPrimaryImage,
+  getVariantComparePrice,
+  getVariantDescription,
+  getVariantMinOrder,
   getVariantPrice,
   getVariantPrimaryImage,
   isProductPurchasable,
@@ -29,7 +32,8 @@ interface ProductDetailProps {
 
 /**
  * Gallery + purchase panel for the product page.
- * Owns the selected colour so the gallery, price, and stock stay in sync.
+ * Owns the selected variant so the gallery, name, price, compare price, stock
+ * and minimum order always describe the same variant.
  */
 export function ProductDetail({ product, language }: ProductDetailProps) {
   const { t } = useTranslation();
@@ -37,7 +41,8 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
   const [selectedId, setSelectedId] = useState<string | null>(variants[0]?.id ?? null);
   const selected = variants.find((variant) => variant.id === selectedId) ?? variants[0] ?? null;
 
-  const name = localized(language, product.name_id, product.name_en);
+  const productName = localized(language, product.name_id, product.name_en);
+  const name = selected ? localized(language, selected.name_id, selected.name_en) : productName;
   const categoryName = product.category
     ? localized(language, product.category.name_id, product.category.name_en)
     : null;
@@ -48,7 +53,10 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
   }));
 
   const price = getVariantPrice(product, selected);
-  const stock = maxVariantQuantity(product, selected);
+  const compareAtPrice = getVariantComparePrice(product, selected);
+  const showCompare = compareAtPrice !== null && compareAtPrice > price;
+  const stock = selected ? maxVariantQuantity(product, selected) : Math.max(0, product.stock);
+  const minOrder = getVariantMinOrder(product, selected);
   const purchasable = selected
     ? isVariantPurchasable(product, selected)
     : isProductPurchasable(product);
@@ -56,6 +64,7 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
   const lowStock = stock > 0 && stock <= (product.low_stock_threshold ?? 10);
   const sku = selected?.sku ?? product.sku;
   const selectedLabel = selected ? localized(language, selected.name_id, selected.name_en) : null;
+  const variantDescription = getVariantDescription(selected);
   const priceUnit = product.price_unit ?? product.unit;
   const stockUnit = product.stock_unit ?? product.unit;
   const productThumb = getPrimaryImage(product);
@@ -65,15 +74,21 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
       <ProductGallery key={selected?.id ?? 'single'} images={images} name={name} />
 
       <div className="space-y-6">
-        <div className="space-y-3">
+        <div className="space-y-2">
+          {/* Store identity stays constant across products and variants. */}
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
+            {t('products.storeName')}
+          </p>
           {product.brand ? (
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               {product.brand}
             </p>
           ) : null}
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{name}</h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>{t('products.sku')}: {sku}</span>
+            <span>
+              {t('products.sku')}: {sku}
+            </span>
             {categoryName ? <span aria-hidden="true">•</span> : null}
             {categoryName ? <span>{categoryName}</span> : null}
             <span aria-hidden="true">•</span>
@@ -85,9 +100,9 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
           <div className="flex flex-wrap items-baseline gap-3">
             <span className="text-3xl font-semibold text-primary">{money(language, price)}</span>
             <span className="text-sm text-muted-foreground">/ {t(`units.${priceUnit}`)}</span>
-            {product.compare_at_price && product.compare_at_price > price ? (
+            {showCompare && compareAtPrice !== null ? (
               <span className="text-sm text-muted-foreground line-through">
-                {money(language, product.compare_at_price)}
+                {money(language, compareAtPrice)}
               </span>
             ) : null}
           </div>
@@ -104,17 +119,15 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
               {t(`units.${stockUnit}`)}
             </span>
           </div>
-          {product.min_order > 1 ? (
-            <p className="text-xs text-muted-foreground">
-              {t('products.minOrder', { count: product.min_order })}
-            </p>
-          ) : null}
+          <p className="text-xs text-muted-foreground">
+            {t('products.minOrder', { count: minOrder })}
+          </p>
         </div>
 
         {variants.length > 0 && selected ? (
-          <fieldset className="space-y-2">
+          <fieldset className="space-y-3">
             <legend className="text-sm font-medium">
-              {t('products.colorLabel')}
+              {t('products.colorLabel')}:
               {selectedLabel ? (
                 <span className="ml-2 font-normal text-muted-foreground">{selectedLabel}</span>
               ) : null}
@@ -124,7 +137,7 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
                 const label = localized(language, variant.name_id, variant.name_en);
                 const isActive = variant.id === selected.id;
                 const available = isVariantPurchasable(product, variant);
-                // Every colour shows its own photo; falls back to the product
+                // Every variant shows its own photo; falls back to the product
                 // photo (or the colour swatch) only when the variant has none.
                 const thumb = getVariantPrimaryImage(variant) ?? productThumb;
                 return (
@@ -135,20 +148,20 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
                     aria-pressed={isActive}
                     title={available ? label : `${label} · ${t('products.outOfStock')}`}
                     className={cn(
-                      'flex w-20 flex-col items-center gap-1 rounded-md border-2 p-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                      'flex w-24 flex-col items-center gap-1.5 rounded-md border-2 p-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                       isActive
                         ? 'border-foreground font-semibold text-foreground'
                         : 'border-border text-muted-foreground hover:border-foreground/50 hover:text-foreground',
                       !available && 'opacity-60',
                     )}
                   >
-                    <span className="relative block h-14 w-14 overflow-hidden rounded bg-muted">
+                    <span className="relative block h-16 w-16 overflow-hidden rounded bg-muted">
                       {thumb ? (
                         <Image
                           src={thumb}
                           alt={label}
                           fill
-                          sizes="56px"
+                          sizes="64px"
                           className="object-cover"
                         />
                       ) : (
@@ -167,6 +180,11 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
                 );
               })}
             </div>
+            {variantDescription ? (
+              <p className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
+                {variantDescription}
+              </p>
+            ) : null}
           </fieldset>
         ) : null}
 
@@ -175,14 +193,10 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
           productId={product.id}
           variantId={selected?.id ?? null}
           stock={stock}
-          minOrder={product.min_order}
+          minOrder={minOrder}
         />
-
-        <div className="space-y-1.5 rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-          <p className="font-medium text-foreground">{t('products.paymentNoteTitle')}</p>
-          <p>{t('products.paymentNoteDesc')}</p>
-        </div>
       </div>
     </div>
   );
 }
+

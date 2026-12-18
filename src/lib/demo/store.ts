@@ -12,7 +12,7 @@ import { AppError } from '@/lib/errors';
 import { PRODUCT_IMAGE_MAX_COUNT } from '@/lib/product-images';
 import { getLineImage, getVariantPrice } from '@/lib/product';
 import { autoProductSku, autoVariantSku } from '@/lib/sku';
-import { clamp, slugify } from '@/lib/utils';
+import { clamp, normalizeWhitespace, slugify } from '@/lib/utils';
 import type {
   Address,
   Cart,
@@ -230,6 +230,46 @@ export function demoGetCategoryBySlug(slug: string): Category | null {
   return category ? { ...category } : null;
 }
 
+/**
+ * Owner form: inline category creation. Mirrors `POST /api/admin/categories`
+ * and the unique `categories_name_ci_key` index (0011): an existing category
+ * with the same name in any letter case/whitespace is reused, never duplicated.
+ */
+export function demoAdminCreateCategory(name: string): Category {
+  const state = db();
+  const cleaned = normalizeWhitespace(name);
+  const needle = cleaned.toLowerCase();
+  const existing = state.categories.find(
+    (category) => normalizeWhitespace(category.name_id).toLowerCase() === needle,
+  );
+  if (existing) {
+    if (!existing.is_active) existing.is_active = true;
+    return { ...existing };
+  }
+
+  const baseSlug = slugify(cleaned) || 'kategori';
+  let slug = baseSlug;
+  let suffix = 2;
+  while (state.categories.some((category) => category.slug === slug)) {
+    slug = `${baseSlug}-${suffix}`;
+    suffix += 1;
+  }
+
+  const category: Category = {
+    id: nextId('cat'),
+    slug,
+    name_id: cleaned,
+    name_en: cleaned,
+    description_id: null,
+    description_en: null,
+    icon: null,
+    sort_order: state.categories.reduce((max, item) => Math.max(max, item.sort_order), -1) + 1,
+    is_active: true,
+  };
+  state.categories.push(category);
+  return { ...category };
+}
+
 export function demoGetProducts(query: DemoProductQuery = {}): DemoProductListResult {
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(48, Math.max(1, query.pageSize ?? 12));
@@ -344,7 +384,21 @@ export function demoAdminListProducts(query: DemoAdminProductQuery = {}): Produc
     .map(withCategory);
 }
 
+/** Owner panel: reads one product (mirrors `getAdminProduct`). */
+export function demoAdminGetProduct(productId: string): Product | null {
+  const product = db().products.get(productId);
+  return product ? withCategory(product) : null;
+}
+
 export interface DemoAdminProductPatch {
+  categoryId?: string;
+  sku?: string;
+  nameId?: string;
+  nameEn?: string;
+  descriptionId?: string | null;
+  descriptionEn?: string | null;
+  brand?: string | null;
+  unit?: ProductUnit;
   price?: number;
   compareAtPrice?: number | null;
   costPrice?: number | null;
@@ -367,6 +421,32 @@ export function demoAdminUpdateProduct(
   const product = db().products.get(productId);
   if (!product) throw new AppError('product_not_found');
 
+  if (patch.categoryId !== undefined) {
+    if (!findCategory(patch.categoryId)) {
+      throw new AppError('not_found', { messageKey: 'admin.categoryNotFound' });
+    }
+    product.category_id = patch.categoryId;
+  }
+  if (patch.sku !== undefined) {
+    if (
+      [...db().products.values()].some(
+        (item) => item.id !== productId && item.sku === patch.sku,
+      )
+    ) {
+      throw new AppError('conflict', { messageKey: 'admin.skuExists' });
+    }
+    product.sku = patch.sku;
+  }
+  if (patch.nameId !== undefined) product.name_id = patch.nameId;
+  if (patch.nameEn !== undefined) product.name_en = patch.nameEn;
+  if (patch.descriptionId !== undefined) {
+    product.description_id = patch.descriptionId?.trim() || null;
+  }
+  if (patch.descriptionEn !== undefined) {
+    product.description_en = patch.descriptionEn?.trim() || null;
+  }
+  if (patch.brand !== undefined) product.brand = patch.brand?.trim() || null;
+  if (patch.unit !== undefined) product.unit = patch.unit;
   if (patch.price !== undefined) product.price = patch.price;
   if (patch.compareAtPrice !== undefined) product.compare_at_price = patch.compareAtPrice;
   if (patch.costPrice !== undefined) product.cost_price = patch.costPrice;
@@ -488,7 +568,8 @@ export interface DemoAdminProductCreateInput {
   /** Optional: blank → generated SKU (mirrors the server service). */
   sku?: string;
   nameId: string;
-  nameEn: string;
+  /** Optional (owner forms are Indonesian-only): mirrors `nameId` when omitted. */
+  nameEn?: string;
   descriptionId?: string | null;
   descriptionEn?: string | null;
   price: number;
@@ -514,6 +595,7 @@ export function demoAdminCreateProduct(input: DemoAdminProductCreateInput): Prod
   if (!category) throw new AppError('not_found', { messageKey: 'admin.categoryNotFound' });
 
   const skuSource = `${input.brand ?? ''} ${input.nameEn || input.nameId}`;
+  const nameEn = input.nameEn ?? input.nameId;
   let sku = input.sku;
   if (sku) {
     if ([...state.products.values()].some((product) => product.sku === sku)) {
@@ -541,7 +623,7 @@ export function demoAdminCreateProduct(input: DemoAdminProductCreateInput): Prod
     sku,
     slug,
     name_id: input.nameId,
-    name_en: input.nameEn,
+    name_en: nameEn,
     description_id: input.descriptionId ?? null,
     description_en: input.descriptionEn ?? null,
     price: input.price,
@@ -600,15 +682,51 @@ function variantNameTaken(product: Product, nameId: string, ignoreVariantId?: st
   );
 }
 
+/**
+ * Mirrors `syncProductFromVariants()` in admin.service.ts: keeps the parent
+ * stock pool, starting price, minimum order and compare price in step with the
+ * variants so cart, checkout and catalogue cards stay consistent.
+ */
+function syncDemoProductVariants(product: Product): void {
+  const variants = product.product_variants ?? [];
+  if (variants.length === 0) return;
+
+  const currentPrice = product.price;
+  const effectivePrices = variants.map((variant) => variant.price ?? currentPrice);
+  const price = Math.min(...effectivePrices);
+
+  product.price = price;
+  product.stock = variants.reduce((total, variant) => total + variant.stock, 0);
+  product.min_order = Math.max(
+    1,
+    Math.min(...variants.map((variant) => variant.min_order ?? 1)),
+  );
+
+  const cheapest = variants[effectivePrices.indexOf(price)];
+  let compareAtPrice = product.compare_at_price ?? null;
+  if (
+    cheapest?.compare_price !== null &&
+    cheapest?.compare_price !== undefined &&
+    cheapest.compare_price > price
+  ) {
+    compareAtPrice = cheapest.compare_price;
+  }
+  if (compareAtPrice !== null && compareAtPrice < price) compareAtPrice = null;
+  product.compare_at_price = compareAtPrice;
+}
+
 export interface DemoAdminVariantCreateInput {
   productId: string;
   nameId: string;
-  nameEn: string;
+  nameEn?: string;
   /** Optional: blank → `<product sku>-<colour>` (mirrors the server service). */
   sku?: string;
   colorHex?: string | null;
   price?: number | null;
+  comparePrice?: number | null;
   stock: number;
+  minOrder?: number;
+  description?: string | null;
   sortOrder?: number;
   isActive?: boolean;
 }
@@ -620,6 +738,15 @@ export function demoAdminCreateVariant(input: DemoAdminVariantCreateInput): Prod
 
   if (variantNameTaken(product, input.nameId)) {
     throw new AppError('conflict', { messageKey: 'admin.variantNameExists' });
+  }
+
+  const effectivePrice = input.price ?? product.price;
+  if (
+    input.comparePrice !== null &&
+    input.comparePrice !== undefined &&
+    input.comparePrice < effectivePrice
+  ) {
+    throw new AppError('invalid_request', { messageKey: 'admin.comparePriceInvalid' });
   }
 
   let sku = input.sku;
@@ -643,11 +770,15 @@ export function demoAdminCreateVariant(input: DemoAdminVariantCreateInput): Prod
     id: nextId('var'),
     product_id: product.id,
     name_id: input.nameId,
-    name_en: input.nameEn,
+    // Owner forms are Indonesian-only: mirror the name into the English column.
+    name_en: input.nameEn ?? input.nameId,
     color_hex: input.colorHex ?? null,
     sku,
     price: input.price ?? null,
+    compare_price: input.comparePrice ?? null,
     stock: input.stock,
+    min_order: input.minOrder ?? 1,
+    description: input.description?.trim() || null,
     is_active: input.isActive ?? true,
     sort_order:
       input.sortOrder ?? variants.reduce((max, item) => Math.max(max, item.sort_order), -1) + 1,
@@ -657,8 +788,51 @@ export function demoAdminCreateVariant(input: DemoAdminVariantCreateInput): Prod
   };
 
   product.product_variants = [...variants, variant];
+  syncDemoProductVariants(product);
   product.updated_at = timestamp;
   return { ...variant, variant_images: [] };
+}
+
+export interface DemoAdminProductBundleVariantInput
+  extends Omit<DemoAdminVariantCreateInput, 'productId'> {}
+
+/**
+ * Single-process product creation: main product, its photos, every variant and
+ * each variant's photos. If any step fails the product row is removed again
+ * (variants and photos live inside it, so nothing is left half-saved).
+ */
+export function demoAdminCreateProductBundle(
+  productInput: DemoAdminProductCreateInput,
+  variants: DemoAdminProductBundleVariantInput[],
+  productImageUrls: string[],
+  variantImageUrls: string[][],
+): Product {
+  const state = db();
+  const product = demoAdminCreateProduct(productInput);
+
+  try {
+    productImageUrls.forEach((url, index) => {
+      demoAdminAddProductImage({ productId: product.id, url, isPrimary: index === 0 });
+    });
+
+    variants.forEach((variant, index) => {
+      const created = demoAdminCreateVariant({ ...variant, productId: product.id });
+      (variantImageUrls[index] ?? []).forEach((url, imageIndex) => {
+        demoAdminAddVariantImage({
+          variantId: created.id,
+          url,
+          isPrimary: imageIndex === 0,
+        });
+      });
+    });
+
+    const stored = state.products.get(product.id);
+    if (!stored) throw new AppError('conflict', { messageKey: 'admin.saveFailed' });
+    return withCategory(stored);
+  } catch (error) {
+    state.products.delete(product.id);
+    throw error;
+  }
 }
 
 export interface DemoAdminVariantUpdateInput {
@@ -668,7 +842,10 @@ export interface DemoAdminVariantUpdateInput {
   sku?: string;
   colorHex?: string | null;
   price?: number | null;
+  comparePrice?: number | null;
   stock?: number;
+  minOrder?: number;
+  description?: string | null;
   sortOrder?: number;
   isActive?: boolean;
 }
@@ -684,17 +861,32 @@ export function demoAdminUpdateVariant(input: DemoAdminVariantUpdateInput): Prod
     throw new AppError('conflict', { messageKey: 'admin.variantNameExists' });
   }
 
-  if (patch.nameId !== undefined) variant.name_id = patch.nameId;
+  const nextPrice = patch.price !== undefined ? patch.price : (variant.price ?? null);
+  const nextCompare =
+    patch.comparePrice !== undefined ? patch.comparePrice : (variant.compare_price ?? null);
+  if (nextCompare !== null && nextPrice !== null && nextCompare < nextPrice) {
+    throw new AppError('invalid_request', { messageKey: 'admin.comparePriceInvalid' });
+  }
+
+  if (patch.nameId !== undefined) {
+    variant.name_id = patch.nameId;
+    // Owner forms are Indonesian-only: keep the English mirror in sync.
+    if (patch.nameEn === undefined) variant.name_en = patch.nameId;
+  }
   if (patch.nameEn !== undefined) variant.name_en = patch.nameEn;
   if (patch.sku !== undefined) variant.sku = patch.sku;
   if (patch.colorHex !== undefined) variant.color_hex = patch.colorHex;
   if (patch.price !== undefined) variant.price = patch.price;
+  if (patch.comparePrice !== undefined) variant.compare_price = patch.comparePrice;
   if (patch.stock !== undefined) variant.stock = patch.stock;
+  if (patch.minOrder !== undefined) variant.min_order = patch.minOrder;
+  if (patch.description !== undefined) variant.description = patch.description?.trim() || null;
   if (patch.sortOrder !== undefined) variant.sort_order = patch.sortOrder;
   if (patch.isActive !== undefined) variant.is_active = patch.isActive;
 
   const timestamp = nowIso();
   variant.updated_at = timestamp;
+  syncDemoProductVariants(product);
   product.updated_at = timestamp;
 
   return { ...variant, variant_images: (variant.variant_images ?? []).map((image) => ({ ...image })) };
@@ -708,6 +900,7 @@ export function demoAdminDeleteVariant(variantId: string): void {
   product.product_variants = (product.product_variants ?? []).filter(
     (variant) => variant.id !== variantId,
   );
+  syncDemoProductVariants(product);
   product.updated_at = nowIso();
   state.cartItems = state.cartItems.filter((row) => row.variantId !== variantId);
 }
@@ -1277,7 +1470,7 @@ export function demoAddCartItem(
 
   if (variantId && (!variant || !variant.is_active)) throw new AppError('product_not_found');
 
-  const minOrder = Math.max(1, product.min_order);
+  const minOrder = Math.max(1, variant?.min_order ?? product.min_order);
   const ceiling = demoLineCeiling(product, variant);
   if (ceiling < minOrder) throw new AppError('out_of_stock');
 
@@ -1319,7 +1512,7 @@ export function demoUpdateCartItem(profileId: string, itemId: string, quantity: 
   const product = demoActiveProduct(row.productId);
   const variantId = row.variantId ?? null;
   const variant = lineVariant(product, variantId);
-  const minOrder = Math.max(1, product.min_order);
+  const minOrder = Math.max(1, variant?.min_order ?? product.min_order);
   const ceiling =
     variantId && variant && variant.is_active
       ? demoLineCeiling(product, variant)
@@ -1565,7 +1758,7 @@ export function demoPlaceOrder(input: DemoPlaceOrderInput): Order {
     ({ product, variant, quantity }) =>
       product.stock < quantity ||
       (variant ? variant.stock < quantity : false) ||
-      quantity < Math.max(product.min_order, 1),
+      quantity < Math.max(variant?.min_order ?? product.min_order, 1),
   );
   if (stockProblem) throw new AppError('insufficient_stock');
 

@@ -33,7 +33,7 @@ Siapkan database lebih dulu (lihat [`supabase/README.md`](supabase/README.md)):
 
 ```bash
 supabase link --project-ref <PROJECT_REF>
-supabase db push       # migrations 0001..0009
+supabase db push       # migrations 0001..0011
 psql "$DATABASE_URL" -f supabase/seed.sql   # data contoh (opsional)
 ```
 
@@ -177,7 +177,7 @@ tersimpan. Nomor HP pada `ADMIN_PHONES` tetap berlaku untuk alur OTP
 lama. Pemilik melihat tautan **Kelola Toko** di navbar (dan di menu akun) menuju `/admin`:
 
 - `/admin/products` — cari produk, ubah harga, harga coret, stok, minimal order,
-  status tayang, serta kelola foto produk (unggah hingga 8 foto, pilih foto utama,
+  status tayang, serta kelola foto produk (unggah hingga 3 foto, pilih foto utama,
   dan hapus). Baris dengan stok ≤ 10 ditandai.
 - `/admin/promos` — buat dan ubah voucher toko: kode, deskripsi, diskon persentase
   atau nominal, minimum transaksi, maksimum diskon, periode, kuota total, batas per
@@ -186,31 +186,63 @@ lama. Pemilik melihat tautan **Kelola Toko** di navbar (dan di menu akun) menuju
 Semua mutasi lewat route owner-only (`/api/admin/products`,
 `/api/admin/products/images`, `/api/admin/promos`) yang memeriksa sesi `owner` dan
 origin request. Foto produk diunggah ke bucket Storage publik bernama `products`
-(maksimal 8 foto per produk, 4 MB per foto; JPG/PNG/WEBP/AVIF); migrasi
+(maksimal 3 foto per produk dan 3 foto per varian, 4 MB per foto; JPG/PNG/WEBP/AVIF); migrasi
 `0007_product_storage.sql` membuat bucket tersebut beserta policy baca publiknya.
 Baris `product_images` menyimpan URL foto yang terhubung ke produk. Di mode demo
 foto disimpan sebagai data URL in-memory sehingga tidak memerlukan Supabase; seed
 demo juga memuat beberapa foto SVG bawaan untuk produk unggulan.
 
-Tombol **+ Tambah Produk** di `/admin/products` membuka form produk lengkap
-(informasi, harga modal opsional, harga jual/coret, satuan harga & stok, stok,
-minimum pembelian, batas peringatan stok, aktif/nonaktif, tampil di website,
-unggulan). SKU dan slug dibuat otomatis bila dikosongkan. Form juga memuat
-**katalog referensi material** (`src/lib/reference-catalog.ts`) untuk mengisi
-form dengan cepat; katalog ini hanya bantuan pengisian, bukan katalog toko, dan
-harga/stok selalu diisi admin.
+Tombol **+ Tambah Produk** di `/admin/products` membuka form produk utama
+(nama, merek, kategori, jenis material opsional, SKU otomatis/editable,
+deskripsi, dan maksimal 3 gambar utama dengan pratinjau), lalu tombol
+**+ Tambah Varian** tepat di bawah upload gambar utama menampilkan form varian
+di bawahnya: nama varian, SKU otomatis/manual, maksimal 3 gambar varian, harga
+jual, harga coret, stok, minimum pembelian, status aktif, dan deskripsi. Varian
+bisa diubah, dihapus, diurutkan, dan formnya dibuka/ditutup; produk utama tetap
+menjadi induk semua varian. Harga/stok produk utama hanya dipakai bila produk
+tidak memiliki varian; jika ada varian, nilai induk mengikuti varian
+(harga termurah, total stok, minimum terkecil). Tombol **Simpan Produk**
+mengirim produk, seluruh varian, dan semua foto dalam satu request multipart
+(`POST /api/admin/products`); server menyimpan semuanya sebagai satu bundle dan
+menghapus kembali produk beserta file yang sudah diunggah bila salah satu
+langkah gagal, sehingga tidak ada produk yang tersimpan sebagian.
 
-Setiap produk dapat memiliki **variasi warna** (tombol **Kelola warna**): nama
-warna, gambar utama + gambar tambahan (bucket Storage yang sama), SKU opsional,
-harga (kosong = ikut harga produk), stok sendiri, dan status aktif. Di halaman
-detail produk pelanggan, pilihan warna tampil sebagai thumbnail di atas jumlah
-pembelian; warna aktif ditandai border hitam, dan galeri, harga, stok, serta SKU
-ikut berganti. Gambar utama bisa diklik untuk zoom. Keranjang menyimpan
-`variant_id`, nama warna, SKU, gambar, harga, dan jumlah per baris; warna berbeda
-menjadi baris terpisah, sedangkan produk+warna yang sama menambah jumlah.
-Migrasi `0008_product_variants.sql` dan `0009_product_merchandising.sql`
-menyimpan semua data ini; tanpa migrasi tersebut service otomatis memakai jalur
-lama agar katalog tetap jalan.
+Kategori tidak lagi statis di frontend: dropdown kategori pada form produk
+bersifat searchable, menampilkan semua kategori dari tabel `categories`, dan
+bila nama yang diketik belum ada muncul pilihan **+ Tambah kategori "<nama>"**
+yang langsung menyimpan kategori baru lewat `POST /api/admin/categories`,
+memilihnya otomatis, dan memunculkannya di filter Kelola Produk serta filter
+katalog toko tanpa refresh. Nama kategori dinormalkan (spasi berlebih
+dihilangkan), unik tanpa membedakan huruf besar/kecil (unique index
+`categories_name_ci_key`, migrasi `0011_dynamic_categories.sql`), dan slug
+dibuat otomatis serta unik; jika dua admin menambah nama yang sama bersamaan,
+backend mengembalikan kategori yang sudah ada.
+
+Di halaman detail produk pelanggan, identitas toko **SINAR DEBORA** selalu
+tampil di atas nama produk; pilihan **Pilih Varian** menampilkan thumbnail dan
+nama tiap varian, dan galeri, nama, harga, harga coret, stok, minimum
+pembelian, serta SKU langsung berganti mengikuti varian yang dipilih. Gambar
+utama bisa diklik untuk zoom. Keranjang menyimpan `variant_id`, nama varian,
+SKU, gambar varian, harga, dan jumlah per baris; varian berbeda menjadi baris
+terpisah, sedangkan produk+varian yang sama menambah jumlah.
+Migrasi `0008_product_variants.sql`, `0009_product_merchandising.sql`,
+`0010_product_variant_details.sql`, dan `0011_dynamic_categories.sql` menyimpan
+semua data ini (varian kini juga
+punya nama sendiri, deskripsi, harga coret, dan minimum pembelian); tanpa
+migrasi tersebut katalog tetap jalan dengan jalur lama. Tombol **+ Tambah
+Varian** di form Tambah Produk maupun halaman edit **selalu tampil** walau
+database belum dimigrasi; selama belum dimigrasi, panel owner menampilkan
+peringatan dan penyimpanan varian ditolak dengan pesan yang menyuruh
+menjalankan `supabase/APPLY_VARIANTS_0008_0011.sql` (gabungan `0008`–`0011`,
+sekali tempel di Supabase SQL Editor).
+
+Di panel owner, halaman **Kelola Produk** menampilkan kartu produk (gambar,
+nama, merek, harga, harga coret, stok, label diskon) dengan pencarian nama/SKU
+dan filter kategori. Menambah produk mendukung produk utama (maks. 3 gambar)
+plus varian sebanyak yang diperlukan; mengklik kartu membuka halaman pengaturan
+`/admin/products/<id>` dengan tab Produk Utama + tiap varian, navigasi panah
+antarvarian, serta pengaturan gambar, harga, stok, minimum pembelian, dan status
+per varian.
 
 Login email tidak mengirim kode konfirmasi/OTP (akun Supabase Auth dibuat dengan
 `email_confirm: true`). Satu form menangani dua kondisi: email belum terdaftar →
@@ -274,7 +306,7 @@ Tanpa kredensial Midtrans, checkout tetap membuat pesanan berstatus
 - [ ] `npm run check` dan `npm run test:db` bersih (lint, tsc, i18n, client boundary, SQL)
 - [ ] `npm run build` sukses
 - [ ] `DEMO_MODE` kosong/`false` (mode demo hanya untuk showcase, bukan produksi toko asli)
-- [ ] Migrasi `0001..0009` + seed sudah diterapkan ke project Supabase produksi
+- [ ] Migrasi `0001..0011` + seed sudah diterapkan ke project Supabase produksi
 - [ ] `AUTH_OTP_DEV_MODE=false`, `AUTH_SECRET` acak ≥32 karakter
 - [ ] Akun owner sudah didaftarkan manual di `public.profiles` (`role = 'owner'`)
 - [ ] `MIDTRANS_IS_PRODUCTION=true` dan URL notifikasi terdaftar
