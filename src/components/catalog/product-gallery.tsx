@@ -1,10 +1,16 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Package } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Package, ZoomIn } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/feedback';
 import { cn } from '@/lib/utils';
 
@@ -19,6 +25,8 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
   const [activeId, setActiveId] = useState(images[0]?.id ?? '');
   const [loadedIds, setLoadedIds] = useState<Record<string, boolean>>({});
   const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [isZoomed, setIsZoomed] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const activeImageRef = useRef<HTMLImageElement>(null);
 
@@ -116,30 +124,44 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
         ) : (
           <>
             {!activeLoaded ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
-            <Image
-              ref={activeImageRef}
-              key={active.id}
-              src={active.url}
-              alt={active.alt || name}
-              fill
-              priority
-              sizes="(max-width: 1024px) 100vw, 50vw"
-              draggable={false}
-              onLoad={() =>
-                setLoadedIds((prev) =>
-                  prev[active.id] ? prev : { ...prev, [active.id]: true },
-                )
-              }
-              onError={() =>
-                setFailedIds((prev) =>
-                  prev[active.id] ? prev : { ...prev, [active.id]: true },
-                )
-              }
-              className={cn(
-                'object-cover transition-opacity duration-300',
-                activeLoaded ? 'animate-fade-in opacity-100' : 'opacity-0',
-              )}
-            />
+            {/* Clicking the main image opens the zoom lightbox. */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsZoomed(false);
+                setZoomOpen(true);
+              }}
+              aria-label={t('products.zoomImage')}
+              className="absolute inset-0 block h-full w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <Image
+                ref={activeImageRef}
+                key={active.id}
+                src={active.url}
+                alt={active.alt || name}
+                fill
+                priority
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                draggable={false}
+                onLoad={() =>
+                  setLoadedIds((prev) =>
+                    prev[active.id] ? prev : { ...prev, [active.id]: true },
+                  )
+                }
+                onError={() =>
+                  setFailedIds((prev) =>
+                    prev[active.id] ? prev : { ...prev, [active.id]: true },
+                  )
+                }
+                className={cn(
+                  'object-cover transition-opacity duration-300',
+                  activeLoaded ? 'animate-fade-in opacity-100' : 'opacity-0',
+                )}
+              />
+            </button>
+            <span className="pointer-events-none absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-background/85 text-foreground shadow-soft backdrop-blur">
+              <ZoomIn className="h-4 w-4" aria-hidden="true" />
+            </span>
           </>
         )}
 
@@ -223,6 +245,49 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
           ))}
         </ul>
       ) : null}
+
+      <Dialog
+        open={zoomOpen}
+        onOpenChange={(open) => {
+          setZoomOpen(open);
+          if (!open) setIsZoomed(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-3xl">
+          <DialogTitle className="sr-only">{active.alt || name}</DialogTitle>
+          <DialogDescription className="sr-only">{t('products.zoomHint')}</DialogDescription>
+          <div className="mt-2 max-h-[78dvh] w-full overflow-auto rounded-md bg-muted">
+            {activeFailed ? (
+              <span className="grid aspect-square w-full place-items-center text-muted-foreground">
+                <Package className="h-14 w-14" aria-hidden="true" />
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsZoomed((current) => !current)}
+                aria-pressed={isZoomed}
+                aria-label={t('products.zoomToggle')}
+                className={cn(
+                  'relative block aspect-square transition-[width] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  isZoomed ? 'w-[200%] cursor-zoom-out' : 'w-full cursor-zoom-in',
+                )}
+              >
+                <Image
+                  src={active.url}
+                  alt={active.alt || name}
+                  fill
+                  sizes="(max-width: 1024px) 100vw, 768px"
+                  draggable={false}
+                  className="object-contain"
+                />
+              </button>
+            )}
+          </div>
+          <p className="pt-2 text-center text-xs text-muted-foreground">
+            {t('products.zoomHint')}
+          </p>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

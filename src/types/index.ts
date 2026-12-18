@@ -59,6 +59,36 @@ export interface ProductImage {
   is_primary: boolean;
 }
 
+/** Photo belonging to a single colour variant (0008). */
+export interface VariantImage {
+  id: string;
+  variant_id: string;
+  url: string;
+  alt: string | null;
+  sort_order: number;
+  is_primary: boolean;
+}
+
+/**
+ * Owner-managed colour option. `price` null inherits `products.price`;
+ * `stock` is the variant's own pool.
+ */
+export interface ProductVariant {
+  id: string;
+  product_id: string;
+  name_id: string;
+  name_en: string;
+  color_hex: string | null;
+  sku: string;
+  price: number | null;
+  stock: number;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  variant_images?: VariantImage[];
+}
+
 export interface Product {
   id: string;
   category_id: string;
@@ -76,19 +106,31 @@ export interface Product {
   brand: string | null;
   is_active: boolean;
   is_featured: boolean;
+  /** Optional — added by migration 0009, so rows may lack them before it runs. */
+  cost_price?: number | null;
+  price_unit?: ProductUnit | null;
+  stock_unit?: ProductUnit | null;
+  low_stock_threshold?: number;
+  material_type?: string | null;
+  is_visible?: boolean;
   sold_count: number;
   created_at: string;
   updated_at: string;
   category?: Category | null;
   product_images?: ProductImage[];
+  product_variants?: ProductVariant[];
 }
 
 export interface CartItem {
   id: string;
   cart_id: string;
   product_id: string;
+  /** Null for products without colour options (and for legacy lines). */
+  variant_id: string | null;
   quantity: number;
   product: Product;
+  /** Embed of product_variants with its images; null for variant-less lines. */
+  variant?: ProductVariant | null;
   created_at: string;
   updated_at: string;
 }
@@ -185,6 +227,10 @@ export interface OrderItem {
   quantity: number;
   subtotal: number;
   image_url: string | null;
+  /** Variant snapshot written by place_order(); null for variant-less lines. */
+  variant_id?: string | null;
+  variant_name?: string | null;
+  variant_sku?: string | null;
 }
 
 export interface Order {

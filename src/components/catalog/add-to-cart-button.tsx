@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2, ShoppingCart } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -13,6 +14,8 @@ import type { Cart } from '@/types';
 
 interface AddToCartButtonProps {
   productId: string;
+  /** Selected colour option; omit for products sold without variants. */
+  variantId?: string | null;
   minOrder?: number;
   stock: number;
   quantity?: number;
@@ -21,11 +24,14 @@ interface AddToCartButtonProps {
   variant?: ButtonProps['variant'];
   className?: string;
   fullWidth?: boolean;
+  /** Route pushed right after the line lands in the cart (e.g. "buy now"). */
+  redirectTo?: string;
 }
 
 /** Adds a product to the server cart, opening the login modal when needed. */
 export function AddToCartButton({
   productId,
+  variantId = null,
   minOrder = 1,
   stock,
   quantity = 1,
@@ -34,12 +40,15 @@ export function AddToCartButton({
   variant = 'default',
   className,
   fullWidth = false,
+  redirectTo,
 }: AddToCartButtonProps) {
   const { t } = useTranslation();
+  const router = useRouter();
   const { user, openLogin } = useSession();
   const [isAdding, setIsAdding] = useState(false);
 
-  const isOutOfStock = stock <= 0;
+  const lowerBound = Math.max(1, minOrder);
+  const isOutOfStock = stock < lowerBound;
 
   async function handleClick() {
     if (!user) {
@@ -52,10 +61,15 @@ export function AddToCartButton({
     try {
       const cart = await apiFetch<Cart>('/api/cart', {
         method: 'POST',
-        body: JSON.stringify({ productId, quantity: Math.max(quantity, minOrder) }),
+        body: JSON.stringify({
+          productId,
+          variantId: variantId ?? null,
+          quantity: Math.max(quantity, lowerBound),
+        }),
       });
       emitCartUpdated(cart.itemCount);
       toast.success(t('toast.addedToCart'));
+      if (redirectTo) router.push(redirectTo);
     } catch (error) {
       toast.error(resolveApiError(error, t));
     } finally {

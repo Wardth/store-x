@@ -4,7 +4,9 @@ import { AdminProductManager } from '@/components/admin/product-manager';
 import { getRequestLanguage } from '@/lib/language';
 import { isOwner } from '@/lib/admin';
 import { getSession } from '@/lib/session';
+import { supportsProductMerchandising, supportsProductVariants } from '@/lib/variant-schema';
 import { listAdminProducts } from '@/services/admin.service';
+import { getCategories } from '@/services/catalog.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +21,20 @@ export default async function AdminProductsPage() {
   if (!session || !isOwner(session.user)) return null;
 
   const language = getRequestLanguage();
-  const products = await listAdminProducts();
+  const [products, categories, variantsAvailable, merchandisingAvailable] = await Promise.all([
+    listAdminProducts(),
+    getCategories(),
+    supportsProductVariants(),
+    supportsProductMerchandising(),
+  ]);
 
-  return <AdminProductManager initialProducts={products} language={language} />;
+  return (
+    <AdminProductManager
+      initialProducts={products}
+      categories={categories}
+      language={language}
+      variantsAvailable={variantsAvailable}
+      merchandisingAvailable={merchandisingAvailable}
+    />
+  );
 }

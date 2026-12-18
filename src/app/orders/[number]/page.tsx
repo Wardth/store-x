@@ -13,6 +13,7 @@ import { getServerT } from '@/i18n/server';
 import { formatDeliverySchedule } from '@/lib/delivery';
 import { getRequestLanguage } from '@/lib/language';
 import { localized, money } from '@/lib/localized';
+import { orderItemName } from '@/lib/order-display';
 import { formatPhoneInput } from '@/lib/phone';
 import { getSession } from '@/lib/session';
 import { formatDate } from '@/lib/utils';
@@ -91,10 +92,10 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                         href={`/products/${item.product_slug}`}
                         className="line-clamp-2 text-sm font-medium hover:text-primary"
                       >
-                        {item.product_name}
+                        {orderItemName(item)}
                       </Link>
                     ) : (
-                      <p className="line-clamp-2 text-sm font-medium">{item.product_name}</p>
+                      <p className="line-clamp-2 text-sm font-medium">{orderItemName(item)}</p>
                     )}
                     <p className="text-xs text-muted-foreground">
                       {money(language, item.unit_price)} × {item.quantity} {t(`units.${item.unit}`)}

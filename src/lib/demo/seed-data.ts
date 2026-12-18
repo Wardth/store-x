@@ -7,6 +7,7 @@ import type {
   Product,
   PromoCode,
   ShippingVehicle,
+  VariantImage,
 } from '@/types';
 
 /**
@@ -130,11 +131,117 @@ const DEMO_PRODUCT_GALLERY: Record<string, DemoGallerySpec> = {
   },
 };
 
+interface DemoVariantSeed {
+  id: string;
+  name_id: string;
+  name_en: string;
+  sku: string;
+  color_hex: string;
+  /** Null inherits `products.price`. */
+  price: number | null;
+  stock: number;
+}
+
+/**
+ * Colour options for a couple of demo products so the variant UI, cart and
+ * checkout flow can be exercised without Postgres.
+ */
+const DEMO_PRODUCT_VARIANTS: Record<string, DemoVariantSeed[]> = {
+  'prd-cat-tembok-dulux-pentalite-25-kg': [
+    {
+      id: 'var-dlx-pnt25-putih',
+      name_id: 'Putih',
+      name_en: 'White',
+      sku: 'CAT-DLX-PNT25-WHT',
+      color_hex: '#F4F4EF',
+      price: null,
+      stock: 40,
+    },
+    {
+      id: 'var-dlx-pnt25-krem',
+      name_id: 'Krem Muda',
+      name_en: 'Soft Cream',
+      sku: 'CAT-DLX-PNT25-CRM',
+      color_hex: '#EFE3CB',
+      price: 765000,
+      stock: 28,
+    },
+    {
+      id: 'var-dlx-pnt25-abu',
+      name_id: 'Abu Muda',
+      name_en: 'Light Grey',
+      sku: 'CAT-DLX-PNT25-GRY',
+      color_hex: '#D7D9DC',
+      price: 765000,
+      stock: 22,
+    },
+  ],
+  'prd-cat-kayu-avitex-1-kg': [
+    {
+      id: 'var-avt-kyu1-hitam',
+      name_id: 'Hitam',
+      name_en: 'Black',
+      sku: 'CAT-AVT-KYU1-BLK',
+      color_hex: '#1F1F1F',
+      price: null,
+      stock: 60,
+    },
+    {
+      id: 'var-avt-kyu1-cokelat',
+      name_id: 'Cokelat',
+      name_en: 'Brown',
+      sku: 'CAT-AVT-KYU1-BRN',
+      color_hex: '#6B4226',
+      price: 72000,
+      stock: 55,
+    },
+  ],
+};
+
+function demoVariantImages(
+  productId: string,
+  variant: DemoVariantSeed,
+  gallery: DemoGallerySpec | undefined,
+): VariantImage[] {
+  if (!gallery) return [];
+
+  const spec: DemoGallerySpec = {
+    ...gallery,
+    subtitle: `${variant.name_en} • ${gallery.subtitle}`,
+  };
+
+  return demoProductGallery(`${productId}-${variant.id}`, spec).map((image, index) => ({
+    id: `vimg-${variant.id}-${index + 1}`,
+    variant_id: variant.id,
+    url: image.url,
+    alt: image.alt,
+    sort_order: index,
+    is_primary: index === 0,
+  }));
+}
+
 function product(seed: DemoProductSeed): Product {
   const gallery = DEMO_PRODUCT_GALLERY[seed.id];
+  const variantSeeds = DEMO_PRODUCT_VARIANTS[seed.id] ?? [];
+
   return {
     ...seed,
     product_images: gallery ? demoProductGallery(seed.id, gallery) : [],
+    product_variants: variantSeeds.map((variant, index) => ({
+      id: variant.id,
+      product_id: seed.id,
+      name_id: variant.name_id,
+      name_en: variant.name_en,
+      color_hex: variant.color_hex,
+      sku: variant.sku,
+      price: variant.price,
+      stock: variant.stock,
+      is_active: true,
+      sort_order: index,
+      created_at: seed.created_at,
+      updated_at: seed.created_at,
+      variant_images: demoVariantImages(seed.id, variant, gallery),
+    })),
     updated_at: seed.created_at,
   };
 }

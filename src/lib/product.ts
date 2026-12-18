@@ -1,38 +1,106 @@
-import type { Product } from '@/types';
+import type { Product, ProductVariant } from '@/types';
+
+export interface GalleryImage {
+  id: string;
+  url: string;
+  alt: string;
+}
+
+function sortImages<T extends { is_primary: boolean; sort_order: number }>(images: T[]): T[] {
+  return [...images].sort((a, b) => {
+    if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
+    return a.sort_order - b.sort_order;
+  });
+}
 
 export function getPrimaryImage(product: Product): string | null {
   const images = product.product_images ?? [];
   if (images.length === 0) return null;
 
-  const sorted = [...images].sort((a, b) => {
-    if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
-    return a.sort_order - b.sort_order;
-  });
-
-  return sorted[0]?.url ?? null;
+  return sortImages(images)[0]?.url ?? null;
 }
 
-export function getProductImages(product: Product): { id: string; url: string; alt: string }[] {
-  return [...(product.product_images ?? [])]
-    .sort((a, b) => {
-      if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
-      return a.sort_order - b.sort_order;
-    })
-    .map((image) => ({
-      id: image.id,
-      url: image.url,
-      alt: image.alt ?? product.name_id,
-    }));
+export function getProductImages(product: Product): GalleryImage[] {
+  return sortImages(product.product_images ?? []).map((image) => ({
+    id: image.id,
+    url: image.url,
+    alt: image.alt ?? product.name_id,
+  }));
+}
+
+/** Active colour variants in owner-defined order. */
+export function getActiveVariants(product: Product): ProductVariant[] {
+  return [...(product.product_variants ?? [])]
+    .filter((variant) => variant.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order || a.name_id.localeCompare(b.name_id));
+}
+
+/** Effective unit price: a variant without its own price inherits products.price. */
+export function getVariantPrice(product: Product, variant?: ProductVariant | null): number {
+  if (variant && variant.price !== null && variant.price !== undefined) return variant.price;
+  return product.price;
+}
+
+export function getVariantImages(product: Product, variant: ProductVariant): GalleryImage[] {
+  return sortImages(variant.variant_images ?? []).map((image) => ({
+    id: image.id,
+    url: image.url,
+    alt: image.alt ?? variant.name_id ?? product.name_id,
+  }));
+}
+
+/**
+ * Gallery for the selected colour: the variant's own photos win, falling back
+ * to the shared product gallery when the variant has none uploaded yet.
+ */
+export function getGalleryImages(product: Product, variant?: ProductVariant | null): GalleryImage[] {
+  if (variant) {
+    const variantImages = getVariantImages(product, variant);
+    if (variantImages.length > 0) return variantImages;
+  }
+  return getProductImages(product);
+}
+
+export function getVariantPrimaryImage(
+  variant: ProductVariant | null | undefined,
+): string | null {
+  if (!variant) return null;
+  return sortImages(variant.variant_images ?? [])[0]?.url ?? null;
+}
+
+/** Thumbnail for a cart/order line: variant photo first, then product photo. */
+export function getLineImage(product: Product, variant?: ProductVariant | null): string | null {
+  return getVariantPrimaryImage(variant) ?? getPrimaryImage(product);
 }
 
 export function isProductPurchasable(product: Product): boolean {
   return product.is_active && product.stock >= Math.max(1, product.min_order);
 }
 
+export function isVariantPurchasable(product: Product, variant: ProductVariant): boolean {
+  const minOrder = Math.max(1, product.min_order);
+  return (
+    product.is_active &&
+    variant.is_active &&
+    variant.stock >= minOrder &&
+    product.stock >= minOrder
+  );
+}
+
 export function maxPurchasableQuantity(product: Product): number {
   return Math.max(0, product.stock);
 }
 
+/** Stock ceiling for a cart line: place_order() validates both stock pools. */
+export function maxVariantQuantity(product: Product, variant?: ProductVariant | null): number {
+  if (!variant) return Math.max(0, product.stock);
+  return Math.max(0, Math.min(product.stock, variant.stock));
+}
+
 export function isLowStock(product: Product): boolean {
   return product.stock > 0 && product.stock <= 10;
+}
+
+export function isVariantLowStock(variant: ProductVariant): boolean {
+  return variant.stock > 0 && variant.stock <= 10;
 }

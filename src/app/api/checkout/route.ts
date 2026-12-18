@@ -15,6 +15,14 @@ import { prepareSnapPayment } from '@/services/payment.service';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/**
+ * How long checkout waits for Midtrans before answering. The order is already
+ * committed at that point, so a slow Snap response must not hold the buyer on
+ * the checkout page: the request keeps running in the background and stores the
+ * token for the payment page, which can also retry explicitly.
+ */
+const SNAP_WAIT_MS = 2000;
+
 /** Places the order from the server-side cart and prepares the Snap payment. */
 export async function POST(request: Request) {
   try {
@@ -42,21 +50,28 @@ export async function POST(request: Request) {
     });
 
     // A Snap failure must not fail the checkout: the order exists and can be
-    // retried from the payment page.
+    // retried from the payment page. The wait is bounded so a slow Midtrans
+    // response cannot blow the checkout budget; the request itself keeps running
+    // and attaches the token as soon as Midtrans answers.
     let redirectUrl: string | null = order.snap_redirect_url ?? null;
     if (!redirectUrl) {
-      try {
-        const prepared = await prepareSnapPayment(order, {
-          name: session.user.fullName,
-          phone: session.user.phone ?? order.shipping_address.phone,
+      const preparation = prepareSnapPayment(order, {
+        name: session.user.fullName,
+        phone: session.user.phone ?? order.shipping_address.phone,
+      })
+        .then((prepared) => prepared.snap_redirect_url ?? null)
+        .catch((error: unknown) => {
+          console.error(
+            '[checkout] snap preparation failed:',
+            error instanceof Error ? error.message : error,
+          );
+          return null;
         });
-        redirectUrl = prepared.snap_redirect_url ?? null;
-      } catch (error) {
-        console.error(
-          '[checkout] snap preparation failed:',
-          error instanceof Error ? error.message : error,
-        );
-      }
+
+      redirectUrl = await Promise.race([
+        preparation,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), SNAP_WAIT_MS)),
+      ]);
     }
 
     return apiSuccess({

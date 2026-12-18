@@ -82,11 +82,16 @@ function mapOrderError(message: string): AppError {
 }
 
 export async function createOrder(input: PlaceOrderInput): Promise<Order> {
-  await assertDeliverySelection(input.deliveryDate, input.deliveryTime);
-
-  if (isDemoMode()) return demoPlaceOrder(input);
+  if (isDemoMode()) {
+    await assertDeliverySelection(input.deliveryDate, input.deliveryTime);
+    return demoPlaceOrder(input);
+  }
 
   const admin = getSupabaseAdmin();
+
+  // `place_order` re-validates the delivery schedule inside the same transaction
+  // (delivery_disabled / delivery_time_required / delivery_time_unavailable), so
+  // no extra pre-flight queries run here: checkout stays a single RPC round-trip.
 
   const { data, error } = await admin.rpc('place_order', {
     p_profile_id: input.profileId,

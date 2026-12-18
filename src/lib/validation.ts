@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isDemoMode } from '@/lib/demo/mode';
 import { EMAIL_MAX_LENGTH, isValidEmail, normalizeEmail } from '@/lib/email';
 import { normalizePhone } from '@/lib/phone';
+import { PRODUCT_UNITS } from '@/lib/product-units';
 import { sanitizeText } from '@/lib/utils';
 
 /**
@@ -86,6 +87,8 @@ export const addressUpdateSchema = addressSchema.partial().extend({
 
 export const cartItemSchema = z.object({
   productId: idSchema('errors.productNotFound'),
+  /** Colour option; omitted/null for products without variants. */
+  variantId: idSchema('errors.productNotFound').nullable().optional(),
   quantity: z.coerce.number().int().min(1, 'validation.quantityMin').max(999, 'validation.quantityMax'),
 });
 
@@ -153,11 +156,29 @@ const adminPriceSchema = z
   .min(0, 'validation.priceInvalid')
   .max(MAX_MONEY, 'validation.priceInvalid');
 
+const adminUnitSchema = z.enum(PRODUCT_UNITS, {
+  errorMap: () => ({ message: 'validation.unitInvalid' }),
+});
+
+const adminLowStockThresholdSchema = z
+  .number({ invalid_type_error: 'validation.thresholdInvalid' })
+  .int('validation.thresholdInvalid')
+  .min(0, 'validation.thresholdInvalid')
+  .max(1_000_000, 'validation.thresholdInvalid');
+
+const adminMaterialTypeSchema = z
+  .string()
+  .transform((value) => sanitizeText(value))
+  .pipe(z.string().max(60, 'validation.materialMax'))
+  .nullable()
+  .optional();
+
 export const adminProductUpdateSchema = z
   .object({
     productId: idSchema('errors.productNotFound'),
     price: adminPriceSchema.optional(),
     compareAtPrice: adminPriceSchema.nullable().optional(),
+    costPrice: adminPriceSchema.nullable().optional(),
     stock: z
       .number({ invalid_type_error: 'validation.stockInvalid' })
       .int('validation.stockInvalid')
@@ -170,15 +191,28 @@ export const adminProductUpdateSchema = z
       .min(1, 'validation.minOrderInvalid')
       .max(10_000, 'validation.minOrderInvalid')
       .optional(),
+    lowStockThreshold: adminLowStockThresholdSchema.optional(),
+    priceUnit: adminUnitSchema.nullable().optional(),
+    stockUnit: adminUnitSchema.nullable().optional(),
+    materialType: adminMaterialTypeSchema,
     isActive: z.boolean().optional(),
+    isVisible: z.boolean().optional(),
+    isFeatured: z.boolean().optional(),
   })
   .refine(
     (data) =>
       data.price !== undefined ||
       data.compareAtPrice !== undefined ||
+      data.costPrice !== undefined ||
       data.stock !== undefined ||
       data.minOrder !== undefined ||
-      data.isActive !== undefined,
+      data.lowStockThreshold !== undefined ||
+      data.priceUnit !== undefined ||
+      data.stockUnit !== undefined ||
+      data.materialType !== undefined ||
+      data.isActive !== undefined ||
+      data.isVisible !== undefined ||
+      data.isFeatured !== undefined,
     { message: 'validation.required' },
   );
 
@@ -263,6 +297,162 @@ export const adminProductImageUpdateSchema = z.object({
 
 export const adminProductImageDeleteSchema = z.object({
   productId: idSchema('errors.productNotFound'),
+  imageId: idSchema('admin.imageNotFound'),
+});
+
+/* -------------------------------------------------------------------------- */
+/* Owner panel: product creation + colour variants                            */
+/* -------------------------------------------------------------------------- */
+
+const adminSkuSchema = z
+  .string({ required_error: 'validation.skuRequired' })
+  .transform((value) => sanitizeText(value).toUpperCase())
+  .pipe(
+    z
+      .string()
+      .min(2, 'validation.skuInvalid')
+      .max(40, 'validation.skuInvalid')
+      .regex(/^[A-Z0-9._-]+$/, 'validation.skuInvalid'),
+  );
+
+/**
+ * Empty SKU boxes are valid: the server generates the SKU automatically
+ * (`src/lib/sku.ts`). `''`, whitespace and `null` all mean "auto".
+ */
+const optionalAdminSkuSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value ?? undefined),
+  adminSkuSchema.optional(),
+);
+
+const adminProductNameSchema = z
+  .string({ required_error: 'validation.nameMin' })
+  .transform((value) => sanitizeText(value))
+  .pipe(z.string().min(3, 'validation.nameMin').max(120, 'validation.nameMax'));
+
+const adminLongTextSchema = z
+  .string()
+  .transform((value) => sanitizeText(value))
+  .pipe(z.string().max(2000, 'validation.descriptionMax2000'))
+  .nullable()
+  .optional();
+
+const adminStockSchema = z
+  .number({ invalid_type_error: 'validation.stockInvalid' })
+  .int('validation.stockInvalid')
+  .min(0, 'validation.stockInvalid')
+  .max(1_000_000, 'validation.stockInvalid');
+
+const adminMinOrderSchema = z
+  .number({ invalid_type_error: 'validation.minOrderInvalid' })
+  .int('validation.minOrderInvalid')
+  .min(1, 'validation.minOrderInvalid')
+  .max(10_000, 'validation.minOrderInvalid');
+
+export const adminProductCreateSchema = z
+  .object({
+    categoryId: idSchema('validation.required'),
+    /** Optional: blank → server generates a unique SKU. */
+    sku: optionalAdminSkuSchema,
+    nameId: adminProductNameSchema,
+    nameEn: adminProductNameSchema,
+    descriptionId: adminLongTextSchema,
+    descriptionEn: adminLongTextSchema,
+    price: adminPriceSchema,
+    compareAtPrice: adminPriceSchema.nullable().optional(),
+    /** Optional purchase/cost price (owner only). */
+    costPrice: adminPriceSchema.nullable().optional(),
+    unit: adminUnitSchema,
+    /** Optional labels; null inherits `unit`. */
+    priceUnit: adminUnitSchema.nullable().optional(),
+    stockUnit: adminUnitSchema.nullable().optional(),
+    stock: adminStockSchema,
+    minOrder: adminMinOrderSchema.optional().default(1),
+    lowStockThreshold: adminLowStockThresholdSchema.optional().default(10),
+    materialType: adminMaterialTypeSchema,
+    brand: z
+      .string()
+      .transform((value) => sanitizeText(value))
+      .pipe(z.string().max(60, 'validation.brandMax'))
+      .nullable()
+      .optional(),
+    isActive: z.boolean().optional().default(true),
+    isVisible: z.boolean().optional().default(true),
+    isFeatured: z.boolean().optional().default(false),
+  })
+  .superRefine((data, ctx) => {
+    if (data.compareAtPrice !== null && data.compareAtPrice !== undefined) {
+      if (data.compareAtPrice < data.price) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['compareAtPrice'],
+          message: 'admin.comparePriceInvalid',
+        });
+      }
+    }
+  });
+
+const adminVariantShape = {
+  nameId: z
+    .string({ required_error: 'validation.variantNameRequired' })
+    .transform((value) => sanitizeText(value))
+    .pipe(z.string().min(1, 'validation.variantNameRequired').max(60, 'validation.nameMax')),
+  nameEn: z
+    .string({ required_error: 'validation.variantNameRequired' })
+    .transform((value) => sanitizeText(value))
+    .pipe(z.string().min(1, 'validation.variantNameRequired').max(60, 'validation.nameMax')),
+  /** Optional: blank → server derives `<product sku>-<colour>`. */
+  sku: optionalAdminSkuSchema,
+  colorHex: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'validation.colorInvalid')
+    .nullable()
+    .optional(),
+  /** Null inherits `products.price`. */
+  price: adminPriceSchema.nullable().optional(),
+  stock: adminStockSchema,
+  sortOrder: z.number().int().min(0).max(999).optional(),
+  isActive: z.boolean().optional(),
+};
+
+export const adminVariantCreateSchema = z.object({
+  productId: idSchema('errors.productNotFound'),
+  ...adminVariantShape,
+});
+
+export const adminVariantUpdateSchema = z
+  .object(adminVariantShape)
+  .partial()
+  .extend({ variantId: idSchema('admin.variantNotFound') })
+  .refine(
+    (data) =>
+      data.nameId !== undefined ||
+      data.nameEn !== undefined ||
+      data.sku !== undefined ||
+      data.colorHex !== undefined ||
+      data.price !== undefined ||
+      data.stock !== undefined ||
+      data.sortOrder !== undefined ||
+      data.isActive !== undefined,
+    { message: 'validation.required' },
+  );
+
+export const adminVariantDeleteSchema = z.object({
+  variantId: idSchema('admin.variantNotFound'),
+});
+
+export const adminVariantImageUploadSchema = z.object({
+  variantId: idSchema('admin.variantNotFound'),
+  isPrimary: z.boolean().optional().default(false),
+});
+
+export const adminVariantImageUpdateSchema = z.object({
+  variantId: idSchema('admin.variantNotFound'),
+  imageId: idSchema('admin.imageNotFound'),
+  isPrimary: z.literal(true),
+});
+
+export const adminVariantImageDeleteSchema = z.object({
+  variantId: idSchema('admin.variantNotFound'),
   imageId: idSchema('admin.imageNotFound'),
 });
 

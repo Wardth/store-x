@@ -1,10 +1,10 @@
 /**
  * Database smoke test for the Supabase migrations.
  *
- * Runs 0001 -> 0007 + seed.sql against an in-memory PostgreSQL (PGlite), then
+ * Runs 0001 -> 0009 + seed.sql against an in-memory PostgreSQL (PGlite), then
  * exercises the money-critical paths: quote_cart(), place_order(), delivery
- * schedule snapshot/guards, stock reservation/restore, promo bookkeeping and
- * RLS visibility for `anon`.
+ * schedule snapshot/guards, colour variant pricing/stock, stock
+ * reservation/restore, promo bookkeeping and RLS visibility for `anon`.
  *
  * Usage: npm run test:db
  */
@@ -19,6 +19,8 @@ const SQL_FILES = [
   'supabase/migrations/0005_delivery_schedule.sql',
   'supabase/migrations/0006_email_auth.sql',
   'supabase/migrations/0007_product_storage.sql',
+  'supabase/migrations/0008_product_variants.sql',
+  'supabase/migrations/0009_product_merchandising.sql',
   'supabase/seed.sql',
 ];
 
@@ -377,6 +379,317 @@ async function main() {
     { stock: 480 },
   );
 
+  // --- colour variants (0008): pricing, stock pools, cart uniqueness --------
+  const paint = await one(
+    `select id, price::int as price, stock
+       from products where slug = 'cat-tembok-dulux-pentalite-25-kg'`,
+  );
+  const redVariant = await one(
+    `insert into product_variants (product_id, name_id, name_en, color_hex, sku, price, stock, sort_order)
+     values ($1, 'Merah', 'Red', '#DC2626', 'CAT-DLX-PNT25-MRH', 760000, 5, 1)
+     returning id`,
+    [paint.id],
+  );
+  const blueVariant = await one(
+    `insert into product_variants (product_id, name_id, name_en, sku, stock, sort_order)
+     values ($1, 'Biru', 'Blue', 'CAT-DLX-PNT25-BIR', 8, 2)
+     returning id`,
+    [paint.id],
+  );
+  await db.query(
+    `insert into variant_images (variant_id, url, alt, is_primary)
+     values ($1, 'https://example.com/pentalite-merah.jpg', 'Cat Pentalite Merah', true)`,
+    [redVariant.id],
+  );
+
+  check(
+    'variant without price inherits products.price',
+    await one(
+      `select coalesce(v.price, p.price)::int as price
+         from product_variants v join products p on p.id = v.product_id
+        where v.id = $1`,
+      [blueVariant.id],
+    ),
+    { price: 745000 },
+  );
+  check(
+    'variant sku is unique',
+    await db
+      .query(
+        `insert into product_variants (product_id, name_id, name_en, sku)
+         values ($1, 'Merah Lagi', 'Red Again', 'CAT-DLX-PNT25-MRH')`,
+        [paint.id],
+      )
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'duplicate key value violates unique constraint "product_variants_sku_key"',
+  );
+  check(
+    'variant colour name is unique per product',
+    await db
+      .query(
+        `insert into product_variants (product_id, name_id, name_en, sku)
+         values ($1, 'merah', 'Lowercase Red', 'CAT-DLX-PNT25-MRH2')`,
+        [paint.id],
+      )
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'duplicate key value violates unique constraint "product_variants_product_name_key"',
+  );
+  check(
+    'variant_images allows a single primary per variant',
+    await db
+      .query(
+        `insert into variant_images (variant_id, url, is_primary) values ($1, 'https://example.com/second.jpg', true)`,
+        [redVariant.id],
+      )
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'duplicate key value violates unique constraint "variant_images_one_primary_idx"',
+  );
+
+  const { id: variantProfileId } = await one(
+    `insert into profiles (full_name, phone) values ('Varian Tester', '6289988776655') returning id`,
+  );
+  const variantCart = await one('select id from carts where profile_id = $1', [variantProfileId]);
+  const variantQuote = (code = null) =>
+    one(
+      `select * from quote_cart($1, $2, $3, 5000000)`,
+      [variantProfileId, code, smallVehicle.id],
+    );
+
+  await db.query('insert into cart_items (cart_id, product_id, quantity) values ($1, $2, 1)', [
+    variantCart.id,
+    paint.id,
+  ]);
+  check(
+    'one variant-less cart line per product',
+    await db
+      .query('insert into cart_items (cart_id, product_id, quantity) values ($1, $2, 1)', [
+        variantCart.id,
+        paint.id,
+      ])
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'duplicate key value violates unique constraint "cart_items_cart_product_null_variant_idx"',
+  );
+  await db.query('delete from cart_items where cart_id = $1', [variantCart.id]);
+
+  await db.query(
+    'insert into cart_items (cart_id, product_id, variant_id, quantity) values ($1, $2, $3, 2)',
+    [variantCart.id, paint.id, redVariant.id],
+  );
+  await db.query(
+    'insert into cart_items (cart_id, product_id, variant_id, quantity) values ($1, $2, $3, 3)',
+    [variantCart.id, paint.id, blueVariant.id],
+  );
+  check(
+    'same product can sit in the cart once per colour',
+    (await one('select count(*)::int as n from cart_items where cart_id = $1', [variantCart.id])).n,
+    2,
+  );
+  check(
+    'one cart line per variant',
+    await db
+      .query(
+        'insert into cart_items (cart_id, product_id, variant_id, quantity) values ($1, $2, $3, 1)',
+        [variantCart.id, paint.id, redVariant.id],
+      )
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'duplicate key value violates unique constraint "cart_items_cart_variant_idx"',
+  );
+  check(
+    'composite FK rejects a variant from another product',
+    await db
+      .query(
+        'insert into cart_items (cart_id, product_id, variant_id, quantity) values ($1, $2, $3, 1)',
+        [carts[0].id, product.id, redVariant.id],
+      )
+      .then(() => 'no error')
+      .catch((error) => error.code),
+    '23503',
+  );
+
+  const variantPriced = await variantQuote('HEMAT10');
+  check(
+    'quote_cart prices each variant (2 x 760,000 + 3 x 745,000, 10% capped 150,000)',
+    {
+      subtotal: Number(variantPriced.subtotal),
+      discount: Number(variantPriced.discount_total),
+      shipping: Number(variantPriced.shipping_fee),
+      total: Number(variantPriced.total),
+      message: variantPriced.promo_message,
+      code: variantPriced.promo_code,
+    },
+    {
+      subtotal: 3755000,
+      discount: 150000,
+      shipping: 50000,
+      total: 3655000,
+      message: 'ok',
+      code: 'HEMAT10',
+    },
+  );
+
+  const variantAddress = await one(
+    `insert into addresses (profile_id, label, recipient_name, phone, province, city, district, postal_code, detail, is_default)
+     values ($1, 'Rumah', 'Varian Tester', '6289988776655', 'DKI Jakarta', 'Jakarta Selatan', 'Cilandak', '12430', 'Jl. Kenanga No. 3', true)
+     returning id`,
+    [variantProfileId],
+  );
+  const placeVariantOrder = () =>
+    db.query(
+      `select * from place_order($1, $2, $3, null, $4, 5000000, (now() at time zone 'Asia/Jakarta')::date + 1, '08:00')`,
+      [variantProfileId, variantAddress.id, 'HEMAT10', smallVehicle.id],
+    );
+
+  await db.query(
+    'update cart_items set quantity = 6 where cart_id = $1 and variant_id = $2',
+    [variantCart.id, redVariant.id],
+  );
+  check(
+    'place_order rejects over-stock variant carts',
+    await placeVariantOrder()
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'insufficient_stock',
+  );
+  await db.query(
+    'update cart_items set quantity = 2 where cart_id = $1 and variant_id = $2',
+    [variantCart.id, redVariant.id],
+  );
+
+  await db.query('update product_variants set is_active = false where id = $1', [blueVariant.id]);
+  check(
+    'place_order rejects inactive variants',
+    await placeVariantOrder()
+      .then(() => 'no error')
+      .catch((error) => error.message),
+    'product_unavailable',
+  );
+  await db.query('update product_variants set is_active = true where id = $1', [blueVariant.id]);
+
+  const variantOrder = (await placeVariantOrder()).rows[0];
+  check(
+    'place_order totals match the variant quote',
+    {
+      subtotal: Number(variantOrder.subtotal),
+      discount: Number(variantOrder.discount_total),
+      shipping: Number(variantOrder.shipping_fee),
+      total: Number(variantOrder.total),
+    },
+    { subtotal: 3755000, discount: 150000, shipping: 50000, total: 3655000 },
+  );
+  check(
+    'place_order snapshots variant name, sku, price and image',
+    (
+      await db.query(
+        `select variant_name, variant_sku, unit_price::int as unit_price, quantity,
+                subtotal::int as subtotal, image_url
+           from order_items
+          where order_id = $1
+          order by variant_name`,
+        [variantOrder.order_id],
+      )
+    ).rows,
+    [
+      {
+        variant_name: 'Biru',
+        variant_sku: 'CAT-DLX-PNT25-BIR',
+        unit_price: 745000,
+        quantity: 3,
+        subtotal: 2235000,
+        image_url: null,
+      },
+      {
+        variant_name: 'Merah',
+        variant_sku: 'CAT-DLX-PNT25-MRH',
+        unit_price: 760000,
+        quantity: 2,
+        subtotal: 1520000,
+        image_url: 'https://example.com/pentalite-merah.jpg',
+      },
+    ],
+  );
+
+  const afterVariantCheckout = await one(
+    `select (select stock from products where id = $1) as product_stock,
+            (select sold_count from products where id = $1) as sold_count,
+            (select stock from product_variants where id = $2) as red_stock,
+            (select stock from product_variants where id = $3) as blue_stock,
+            (select count(*)::int from cart_items where cart_id = $4) as cart_items`,
+    [paint.id, redVariant.id, blueVariant.id, variantCart.id],
+  );
+  check('checkout decrements both stock pools and clears the cart', afterVariantCheckout, {
+    product_stock: 85,
+    sold_count: 63,
+    red_stock: 3,
+    blue_stock: 5,
+    cart_items: 0,
+  });
+
+  await db.query(`update orders set status = 'cancelled' where id = $1`, [variantOrder.order_id]);
+  const afterVariantCancel = await one(
+    `select (select stock from products where id = $1) as product_stock,
+            (select sold_count from products where id = $1) as sold_count,
+            (select stock from product_variants where id = $2) as red_stock,
+            (select stock from product_variants where id = $3) as blue_stock`,
+    [paint.id, redVariant.id, blueVariant.id],
+  );
+  check('cancel restores both stock pools', afterVariantCancel, {
+    product_stock: 90,
+    sold_count: 58,
+    red_stock: 5,
+    blue_stock: 8,
+  });
+
+  // An inactive variant must stay hidden from the storefront (RLS below).
+  const archivedVariant = await one(
+    `insert into product_variants (product_id, name_id, name_en, sku, stock, is_active)
+     values ($1, 'Arsip', 'Archived', 'CAT-DLX-PNT25-ARS', 0, false)
+     returning id`,
+    [paint.id],
+  );
+  await db.query(
+    `insert into variant_images (variant_id, url) values ($1, 'https://example.com/pentalite-arsip.jpg')`,
+    [archivedVariant.id],
+  );
+
+  // --- merchandising columns (0009): defaults + owner-only fields ------------
+  const merchandisingDefault = await one(
+    `select low_stock_threshold, is_visible, cost_price, material_type
+       from products where id = $1`,
+    [paint.id],
+  );
+  check('0009 product merchandising defaults', merchandisingDefault, {
+    low_stock_threshold: 10,
+    is_visible: true,
+    cost_price: null,
+    material_type: null,
+  });
+  await db.query(
+    `update products
+        set cost_price = 50000, price_unit = 'sak', stock_unit = 'sak',
+            low_stock_threshold = 5, material_type = 'Cat', is_visible = false
+      where id = $1`,
+    [paint.id],
+  );
+  const merchandisingSaved = await one(
+    `select cost_price::int as cost_price, price_unit, stock_unit, low_stock_threshold,
+            material_type, is_visible
+       from products where id = $1`,
+    [paint.id],
+  );
+  check('0009 product merchandising columns persist', merchandisingSaved, {
+    cost_price: 50000,
+    price_unit: 'sak',
+    stock_unit: 'sak',
+    low_stock_threshold: 5,
+    material_type: 'Cat',
+    is_visible: false,
+  });
+
   // --- RLS: anon reads the active catalog only ------------------------------
   await db.exec(`
     grant usage on schema public to anon;
@@ -391,6 +704,8 @@ async function main() {
   check('anon sees no orders', (await one('select count(*)::int as n from orders')).n, 0);
   check('anon sees no profiles', (await one('select count(*)::int as n from profiles')).n, 0);
   check('anon sees no sessions', (await one('select count(*)::int as n from auth_sessions')).n, 0);
+  check('anon sees active variants only', (await one('select count(*)::int as n from product_variants')).n, 2);
+  check('anon sees images of active variants only', (await one('select count(*)::int as n from variant_images')).n, 1);
   await db.exec('reset role');
 
   await db.close();

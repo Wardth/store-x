@@ -12,6 +12,12 @@ import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { attachSnapTransaction, getOrderByNumberInternal } from '@/services/order.service';
 import type { Order, OrderStatus, PaymentStatus } from '@/types';
 
+/** Midtrans caps item names at 50 characters. */
+function snapItemName(productName: string, variantName?: string | null): string {
+  const label = variantName ? `${productName} - ${variantName}` : productName;
+  return label.slice(0, 50);
+}
+
 /**
  * Creates the Snap transaction for an order (idempotent).
  * Returns the (possibly updated) order; unchanged when Midtrans is disabled.
@@ -27,8 +33,10 @@ export async function prepareSnapPayment(
   if (isDemoMode()) return order;
 
   const items: SnapItemDetail[] = (order.order_items ?? []).map((item) => ({
-    id: item.product_id ?? item.id,
-    name: item.product_name.slice(0, 50),
+    // Two colour options of one product share `product_id`, so variant lines
+    // use the unique order-item id instead to keep Snap item ids distinct.
+    id: item.variant_id ? item.id : (item.product_id ?? item.id),
+    name: snapItemName(item.product_name, item.variant_name),
     price: Math.round(item.unit_price),
     quantity: item.quantity,
   }));
@@ -77,12 +85,20 @@ interface StatusMapping {
 function mapNotificationStatus(notification: MidtransNotification): StatusMapping | null {
   const { transaction_status: transactionStatus, fraud_status: fraudStatus } = notification;
 
+  // Card payments are captured first and then screened by fraud detection:
+  // `accept` settles the payment, `challenge` waits for manual review, and
+  // `deny` must never mark the order as paid.
+  if (transactionStatus === 'capture') {
+    if (fraudStatus === 'deny') return { status: 'cancelled', paymentStatus: 'failed' };
+    if (fraudStatus === 'challenge') return { status: 'pending_payment', paymentStatus: 'pending' };
+    return { status: 'paid', paymentStatus: 'paid' };
+  }
+
   if (fraudStatus === 'challenge') {
     return { status: 'pending_payment', paymentStatus: 'pending' };
   }
 
   switch (transactionStatus) {
-    case 'capture':
     case 'settlement':
       return { status: 'paid', paymentStatus: 'paid' };
     case 'pending':
@@ -148,6 +164,21 @@ export async function handleMidtransNotification(
       status: order.status,
       paymentStatus: order.payment_status,
     };
+  }
+
+  // Cancelled/expired orders already released their reserved stock, so a late
+  // `pending`/`expire` notification must not reopen them. A genuine late
+  // settlement is still honoured (and logged) because the money did arrive.
+  const releasesStock = order.status === 'cancelled' || order.status === 'expired';
+  if (releasesStock && mapping.paymentStatus !== 'paid') {
+    return {
+      orderNumber: order.order_number,
+      status: order.status,
+      paymentStatus: order.payment_status,
+    };
+  }
+  if (releasesStock) {
+    console.warn('[payment] late settlement for', order.order_number, `(was ${order.status})`);
   }
 
   const admin = getSupabaseAdmin();

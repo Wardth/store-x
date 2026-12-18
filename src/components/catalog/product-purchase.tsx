@@ -9,10 +9,13 @@ import { Button } from '@/components/ui/button';
 
 export function ProductPurchase({
   productId,
+  variantId = null,
   stock,
   minOrder,
 }: {
   productId: string;
+  /** Selected colour option; omit for products sold without variants. */
+  variantId?: string | null;
   stock: number;
   minOrder: number;
 }) {
@@ -77,14 +80,27 @@ export function ProductPurchase({
         </div>
       </div>
 
-      <AddToCartButton
-        productId={productId}
-        stock={stock}
-        minOrder={minOrder}
-        quantity={quantity}
-        size="lg"
-        fullWidth
-      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <AddToCartButton
+          productId={productId}
+          variantId={variantId}
+          stock={stock}
+          minOrder={minOrder}
+          quantity={quantity}
+          size="lg"
+        />
+        <AddToCartButton
+          productId={productId}
+          variantId={variantId}
+          stock={stock}
+          minOrder={minOrder}
+          quantity={quantity}
+          label={t('products.buyNow')}
+          variant="secondary"
+          size="lg"
+          redirectTo="/cart"
+        />
+      </div>
     </div>
   );
 }

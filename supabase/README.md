@@ -16,6 +16,8 @@ supabase/
     0005_delivery_schedule.sql toggle pengiriman, jam pengiriman, snapshot jadwal
     0006_email_auth.sql        kolom email/auth_user_id, phone nullable, login email
     0007_product_storage.sql   bucket Storage publik `products` + policy baca
+    0008_product_variants.sql  product_variants + variant_images, harga/stok per warna
+    0009_product_merchandising.sql harga modal, satuan harga/stok, batas stok, is_visible
   seed.sql                     data contoh (6 kategori, 13 produk, 3 promo, 2 kendaraan, 4 jam)
 ```
 
@@ -32,14 +34,14 @@ supabase db reset         # lokal: apply migrations + seed.sql
 
 ### Opsi B — SQL Editor
 
-Jalankan berurutan di dashboard Supabase: `0001` sampai `0007`, lalu `seed.sql`.
+Jalankan berurutan di dashboard Supabase: `0001` sampai `0009`, lalu `seed.sql`.
 Migrasi bersifat **append-only**: jangan mengubah file yang sudah pernah
-diterapkan, buat file baru `0008_*.sql`.
+diterapkan, buat file baru `0010_*.sql`.
 
 ### Validasi tanpa Supabase / Docker
 
-`npm run test:db` menerapkan kedelapan file SQL (tujuh migrasi + seed) ke
-PostgreSQL in-memory (PGlite), lalu memeriksa 38 perilaku: trigger keranjang dan
+`npm run test:db` menerapkan kesembilan file SQL (delapan migrasi + seed) ke
+PostgreSQL in-memory (PGlite), lalu memeriksa 57 perilaku: trigger keranjang dan
 constraint satu keranjang per profil (`carts.profile_id` unik),
 profil email-only (email unik, phone nullable, kontak wajib), matematika `quote_cart()`
 (diskon, tarif kendaraan, ongkir gratis, batas minimum), snapshot kendaraan dan
@@ -52,6 +54,7 @@ pesanan, alamat default tunggal, dan visibilitas RLS untuk role `anon`.
 | Tabel | Policy |
 | --- | --- |
 | `categories`, `products`, `product_images` | `select` untuk `anon`/`authenticated`, hanya baris `is_active = true` |
+| `product_variants`, `variant_images` | `select` publik hanya untuk warna aktif (dan gambar milik warna aktif) |
 | `shipping_vehicles` | `select` publik hanya untuk kendaraan dengan `is_active = true` |
 | `delivery_settings`, `delivery_time_slots` | RLS aktif tanpa policy → hanya dibaca lewat service role di server |
 | `promo_codes` | `select` publik hanya saat aktif dan berada di rentang `starts_at`..`ends_at` |
@@ -181,6 +184,37 @@ values (
 ```
 
 Hanya satu gambar `is_primary` per produk (dijaga unique partial index).
+
+## Varian warna (0008)
+
+`product_variants` menyimpan pilihan warna per produk: `name_id`/`name_en`,
+`color_hex`, `sku` unik, `price` (null = ikut `products.price`), `stock` per
+warna, `is_active`, dan `sort_order`. `variant_images` menyimpan galeri foto tiap
+warna (satu `is_primary` per warna) dan disimpan di bucket `products` yang sama
+(`POST /api/admin/products/variants/images`). `cart_items.variant_id` dan
+`order_items.variant_id`/`variant_name`/`variant_sku` dibuat nullable sehingga
+produk tanpa warna tetap berjalan. `quote_cart()` dan `place_order()` memakai
+`coalesce(variant.price, product.price)`, memvalidasi stok produk **dan** stok
+warna, serta mengembalikan stok ke pool warna saat pesanan dibatalkan.
+Satu produk bisa muncul sekali per warna di keranjang (partial unique index).
+
+## Kolom merchandising produk (0009)
+
+`0009_product_merchandising.sql` menambah kolom di `products`:
+
+| Kolom | Arti |
+| --- | --- |
+| `cost_price` | harga modal (opsional, hanya untuk admin) |
+| `price_unit`, `stock_unit` | label satuan harga/stok (null = ikut `unit`) |
+| `low_stock_threshold` | batas peringatan stok di panel admin (default 10) |
+| `material_type` | jenis material (semen, pasir, keramik, ...), dipakai pencarian admin |
+| `is_visible` | `false` menyembunyikan produk aktif dari website publik |
+
+Storefront memfilter `is_active = true` **dan** `is_visible = true`; panel owner
+tetap melihat semua produk. Sebelum 0008/0009 diterapkan, service mendeteksi
+skema lewat `supportsProductVariants()` / `supportsProductMerchandising()`
+(`src/lib/schema-support.ts`) dan memakai query versi lama agar katalog serta
+panel admin tetap berjalan.
 
 ## Catatan operasional
 

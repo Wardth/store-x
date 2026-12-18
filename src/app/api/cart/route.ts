@@ -45,7 +45,12 @@ export async function POST(request: Request) {
     const parsed = cartItemSchema.safeParse(await parseJsonBody(request));
     if (!parsed.success) throw firstIssue(parsed.error);
 
-    const cart = await addCartItem(session.user.id, parsed.data.productId, parsed.data.quantity);
+    const cart = await addCartItem(
+      session.user.id,
+      parsed.data.productId,
+      parsed.data.quantity,
+      parsed.data.variantId ?? null,
+    );
     return apiSuccess<Cart>(cart);
   } catch (error) {
     return apiFailure(error);

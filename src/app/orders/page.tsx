@@ -10,6 +10,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { getServerT } from '@/i18n/server';
 import { getRequestLanguage } from '@/lib/language';
 import { money } from '@/lib/localized';
+import { orderItemName } from '@/lib/order-display';
 import { getSession } from '@/lib/session';
 import { formatDate } from '@/lib/utils';
 import { listOrders } from '@/services/order.service';
@@ -86,7 +87,7 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
                     {items.slice(0, 3).map((item) => (
                       <li key={item.id} className="flex justify-between gap-3">
                         <span className="truncate">
-                          {item.product_name} × {item.quantity}
+                          {orderItemName(item)} × {item.quantity}
                         </span>
                         <span className="shrink-0">{money(language, item.subtotal)}</span>
                       </li>

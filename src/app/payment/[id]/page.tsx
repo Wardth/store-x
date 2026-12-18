@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 
 import { LoginRequired } from '@/components/auth/login-required';
 import { PaymentConfirmButton } from '@/components/checkout/payment-confirm-button';
+import { PaymentStartButton } from '@/components/checkout/payment-start-button';
 import { RefreshPaymentButton } from '@/components/checkout/refresh-payment-button';
 import { DownloadOrderPdfButton } from '@/components/orders/download-order-pdf-button';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/orders/order-status-badge';
@@ -13,6 +14,7 @@ import { storeConfig } from '@/config/store-config';
 import { getServerT } from '@/i18n/server';
 import { formatDeliverySchedule } from '@/lib/delivery';
 import { isDemoMode } from '@/lib/demo/mode';
+import { isMidtransConfigured } from '@/lib/env';
 import { getRequestLanguage } from '@/lib/language';
 import { localized, money } from '@/lib/localized';
 import { getSession } from '@/lib/session';
@@ -49,6 +51,8 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
   const isPaid = order.payment_status === 'paid';
   const canPay = !isPaid && order.status === 'pending_payment';
   const demoMode = isDemoMode();
+  // Midtrans is configured, so a missing token can be retried from this page.
+  const canPrepareSnap = !demoMode && isMidtransConfigured();
   const deliverySchedule = formatDeliverySchedule(language, order.delivery_date, order.delivery_time);
   const whatsappHref = `https://wa.me/${storeConfig.whatsapp}?text=${encodeURIComponent(
     `${t('payment.orderNumber')}: ${order.order_number}`,
@@ -128,10 +132,17 @@ export default async function PaymentPage({ params }: PaymentPageProps) {
             </>
           ) : (
             <div className="space-y-3">
-              <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-                <p className="font-medium">{t('payment.snapUnavailable')}</p>
-                <p className="text-muted-foreground">{t('payment.snapUnavailableDesc')}</p>
-              </div>
+              {canPrepareSnap ? (
+                <div className="space-y-2">
+                  <p className="text-sm text-muted-foreground">{t('payment.snapRetryDesc')}</p>
+                  <PaymentStartButton orderNumber={order.order_number} />
+                </div>
+              ) : (
+                <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+                  <p className="font-medium">{t('payment.snapUnavailable')}</p>
+                  <p className="text-muted-foreground">{t('payment.snapUnavailableDesc')}</p>
+                </div>
+              )}
               <div className="space-y-2">
                 <p className="flex items-center gap-2 text-sm font-medium">
                   <Landmark className="h-4 w-4 text-primary" aria-hidden="true" />

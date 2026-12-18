@@ -9,6 +9,7 @@ import { isOwner } from '@/lib/admin';
 import { formatDeliverySchedule } from '@/lib/delivery';
 import { getRequestLanguage } from '@/lib/language';
 import { localized, money } from '@/lib/localized';
+import { orderItemName } from '@/lib/order-display';
 import { formatPhoneInput } from '@/lib/phone';
 import { getSession } from '@/lib/session';
 import { formatDate } from '@/lib/utils';
@@ -141,7 +142,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                     {items.slice(0, 4).map((item) => (
                       <div key={item.id} className="flex justify-between gap-3">
                         <span className="truncate text-muted-foreground">
-                          {item.product_name} × {item.quantity}
+                          {orderItemName(item)} × {item.quantity}
                         </span>
                         <span className="shrink-0">{money(language, item.subtotal)}</span>
                       </div>

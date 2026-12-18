@@ -13,7 +13,7 @@ import { apiFetch, resolveApiError } from '@/lib/api-client';
 import { emitCartUpdated } from '@/lib/cart-events';
 import type { AppLanguage } from '@/i18n/config';
 import { localized, money } from '@/lib/localized';
-import { getPrimaryImage } from '@/lib/product';
+import { getLineImage, getVariantPrice, maxVariantQuantity } from '@/lib/product';
 import { cn } from '@/lib/utils';
 import type { Cart, CartItem } from '@/types';
 
@@ -22,12 +22,16 @@ export function CartLine({ item, language }: { item: CartItem; language: AppLang
   const router = useRouter();
   const [isPending, setIsPending] = useState(false);
 
-  const { product } = item;
+  const { product, variant } = item;
   const name = localized(language, product.name_id, product.name_en);
-  const image = getPrimaryImage(product);
+  const variantName = variant ? localized(language, variant.name_id, variant.name_en) : null;
+  const image = getLineImage(product, variant);
+  const unitPrice = getVariantPrice(product, variant);
   const minOrder = Math.max(1, product.min_order);
-  const maxQuantity = Math.max(minOrder, product.stock);
-  const lineTotal = product.price * item.quantity;
+  const stockCeiling = maxVariantQuantity(product, variant);
+  const maxQuantity = Math.max(minOrder, stockCeiling);
+  const lineTotal = unitPrice * item.quantity;
+  const variantInactive = variant ? !variant.is_active : false;
 
   async function mutate(nextQuantity: number | null) {
     if (isPending) return;
@@ -75,8 +79,20 @@ export function CartLine({ item, language }: { item: CartItem; language: AppLang
             >
               {name}
             </Link>
+            {variantName ? (
+              <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-3 rounded-full border border-border"
+                  style={{ backgroundColor: variant?.color_hex ?? 'transparent' }}
+                />
+                <span>{variantName}</span>
+                {variant ? <span aria-hidden="true">·</span> : null}
+                {variant ? <span>{variant.sku}</span> : null}
+              </p>
+            ) : null}
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {money(language, product.price)} / {t(`units.${product.unit}`)}
+              {money(language, unitPrice)} / {t(`units.${product.unit}`)}
             </p>
           </div>
           <Button
@@ -128,7 +144,9 @@ export function CartLine({ item, language }: { item: CartItem; language: AppLang
           <p className="text-sm font-semibold">{money(language, lineTotal)}</p>
         </div>
 
-        {product.stock < item.quantity ? (
+        {variantInactive ? (
+          <p className="text-xs text-destructive">{t('cart.variantUnavailable')}</p>
+        ) : stockCeiling < item.quantity ? (
           <p className="text-xs text-destructive">{t('cart.stockAdjusted')}</p>
         ) : null}
       </div>

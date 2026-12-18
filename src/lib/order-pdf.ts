@@ -2,6 +2,7 @@ import { storeConfig } from '@/config/store-config';
 import type { AppLanguage } from '@/i18n/config';
 import { formatDeliverySchedule } from '@/lib/delivery';
 import { localized, money } from '@/lib/localized';
+import { orderItemName } from '@/lib/order-display';
 import { formatDate } from '@/lib/utils';
 import type { Order } from '@/types';
 
@@ -191,7 +192,7 @@ export async function downloadOrderInvoicePdf(
 
   const items = order.order_items ?? [];
   items.forEach((item, index) => {
-    const nameLines = doc.splitTextToSize(pdfText(item.product_name), nameWidth);
+    const nameLines = doc.splitTextToSize(pdfText(orderItemName(item)), nameWidth);
     const rowHeight = Math.max(7, nameLines.length * 4.2 + 3);
 
     if (y + rowHeight > pageHeight - bottomReserve) {

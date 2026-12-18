@@ -10,7 +10,9 @@ import {
 } from '@/lib/demo/store';
 import { tryGetCatalogClient } from '@/lib/supabase/server';
 import { asCount, asRow, asRows } from '@/lib/rows';
+import { supportsProductMerchandising } from '@/lib/schema-support';
 import { parsePositiveInt, safeNumber, sanitizeText } from '@/lib/utils';
+import { supportsProductVariants } from '@/lib/variant-schema';
 import type { Category, Product } from '@/types';
 
 export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular' | 'name_asc';
@@ -35,7 +37,16 @@ export interface ProductListResult {
   available: boolean;
 }
 
-export const PRODUCT_SELECT = '*, category:categories(*), product_images(*)';
+export const PRODUCT_SELECT =
+  '*, category:categories(*), product_images(*), product_variants(*, variant_images(*))';
+
+/** Same columns minus the variant embed, used before migration 0008 is applied. */
+export const PRODUCT_SELECT_LEGACY = '*, category:categories(*), product_images(*)';
+
+/** Picks the product select that matches the schema currently deployed. */
+export async function productSelect(): Promise<string> {
+  return (await supportsProductVariants()) ? PRODUCT_SELECT : PRODUCT_SELECT_LEGACY;
+}
 
 /** Keeps PostgREST filter syntax safe by allowing only readable search characters. */
 function sanitizeSearchTerm(value: string): string {
@@ -119,8 +130,11 @@ export async function getProducts(query: ProductQuery = {}): Promise<ProductList
 
   let request = client
     .from('products')
-    .select(PRODUCT_SELECT, { count: 'exact' })
+    .select(await productSelect(), { count: 'exact' })
     .eq('is_active', true);
+
+  // 0009: "tampil di website" — keep hidden products out of the storefront.
+  if (await supportsProductMerchandising()) request = request.eq('is_visible', true);
 
   if (categoryId) request = request.eq('category_id', categoryId);
   if (query.featuredOnly) request = request.eq('is_featured', true);
@@ -164,12 +178,15 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   const client = tryGetCatalogClient();
   if (!client) return null;
 
-  const { data, error } = await client
+  let request = client
     .from('products')
-    .select(PRODUCT_SELECT)
+    .select(await productSelect())
     .eq('slug', slug)
-    .eq('is_active', true)
-    .maybeSingle();
+    .eq('is_active', true);
+
+  if (await supportsProductMerchandising()) request = request.eq('is_visible', true);
+
+  const { data, error } = await request.maybeSingle();
 
   if (error) {
     console.error('[catalog] getProductBySlug failed:', error.message);
@@ -184,11 +201,15 @@ export async function getBestSellers(limit = 8): Promise<Product[]> {
   const client = tryGetCatalogClient();
   if (!client) return [];
 
-  const { data, error } = await client
+  let request = client
     .from('products')
-    .select(PRODUCT_SELECT)
+    .select(await productSelect())
     .eq('is_active', true)
-    .gt('stock', 0)
+    .gt('stock', 0);
+
+  if (await supportsProductMerchandising()) request = request.eq('is_visible', true);
+
+  const { data, error } = await request
     .order('sold_count', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -203,10 +224,14 @@ export async function getNewestProducts(limit = 8): Promise<Product[]> {
   const client = tryGetCatalogClient();
   if (!client) return [];
 
-  const { data, error } = await client
+  let request = client
     .from('products')
-    .select(PRODUCT_SELECT)
-    .eq('is_active', true)
+    .select(await productSelect())
+    .eq('is_active', true);
+
+  if (await supportsProductMerchandising()) request = request.eq('is_visible', true);
+
+  const { data, error } = await request
     .order('created_at', { ascending: false })
     .limit(limit);
 
@@ -222,11 +247,15 @@ export async function getFeaturedProducts(limit = 8): Promise<Product[]> {
   const client = tryGetCatalogClient();
   if (!client) return [];
 
-  const { data, error } = await client
+  let request = client
     .from('products')
-    .select(PRODUCT_SELECT)
+    .select(await productSelect())
     .eq('is_active', true)
-    .eq('is_featured', true)
+    .eq('is_featured', true);
+
+  if (await supportsProductMerchandising()) request = request.eq('is_visible', true);
+
+  const { data, error } = await request
     .order('sold_count', { ascending: false })
     .limit(limit);
 
@@ -244,11 +273,15 @@ export async function getRelatedProducts(
   const client = tryGetCatalogClient();
   if (!client) return [];
 
-  const { data, error } = await client
+  let request = client
     .from('products')
-    .select(PRODUCT_SELECT)
+    .select(await productSelect())
     .eq('is_active', true)
-    .eq('category_id', categoryId)
+    .eq('category_id', categoryId);
+
+  if (await supportsProductMerchandising()) request = request.eq('is_visible', true);
+
+  const { data, error } = await request
     .neq('id', excludeProductId)
     .order('sold_count', { ascending: false })
     .limit(limit);

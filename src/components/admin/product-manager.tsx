@@ -1,19 +1,21 @@
 'use client';
 
-import { RotateCcw, Save, Search } from 'lucide-react';
+import { Plus, RotateCcw, Save, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { AdminProductCreateForm } from '@/components/admin/product-create-form';
 import { AdminProductImageManager } from '@/components/admin/product-image-manager';
+import { AdminVariantManager } from '@/components/admin/variant-manager';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/feedback';
 import { FieldError, Input } from '@/components/ui/input';
 import type { AppLanguage } from '@/i18n/config';
 import { apiFetch, resolveApiError } from '@/lib/api-client';
 import { localized, money } from '@/lib/localized';
-import type { Product, ProductImage } from '@/types';
+import type { Category, Product, ProductImage, ProductVariant } from '@/types';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -23,6 +25,16 @@ interface Draft {
   stock: string;
   minOrder: string;
   isActive: boolean;
+  isVisible: boolean;
+}
+
+/** `products.low_stock_threshold` (0009) with a safe fallback to 10. */
+function lowStockThreshold(product: Product): number {
+  return product.low_stock_threshold ?? 10;
+}
+
+function isProductVisible(product: Product): boolean {
+  return product.is_visible !== false;
 }
 
 function toDraft(product: Product): Draft {
@@ -32,6 +44,7 @@ function toDraft(product: Product): Draft {
     stock: String(product.stock),
     minOrder: String(product.min_order),
     isActive: product.is_active,
+    isVisible: isProductVisible(product),
   };
 }
 
@@ -43,7 +56,8 @@ function isDirty(product: Product, draft: Draft): boolean {
     compareAtPrice !== product.compare_at_price ||
     Number(draft.stock) !== product.stock ||
     Number(draft.minOrder) !== product.min_order ||
-    draft.isActive !== product.is_active
+    draft.isActive !== product.is_active ||
+    draft.isVisible !== isProductVisible(product)
   );
 }
 
@@ -69,15 +83,24 @@ function validateDraft(draft: Draft, t: Translate): string | null {
 
 export function AdminProductManager({
   initialProducts,
+  categories,
   language,
+  variantsAvailable,
+  merchandisingAvailable,
 }: {
   initialProducts: Product[];
+  categories: Category[];
   language: AppLanguage;
+  /** False until migration 0008 is applied: colour management stays hidden. */
+  variantsAvailable: boolean;
+  /** False until migration 0009 is applied: the website-visibility toggle stays hidden. */
+  merchandisingAvailable: boolean;
 }) {
   const { t } = useTranslation();
   const router = useRouter();
 
   const [products, setProducts] = useState(initialProducts);
+  const [showCreate, setShowCreate] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
     Object.fromEntries(initialProducts.map((product) => [product.id, toDraft(product)])),
   );
@@ -88,14 +111,26 @@ export function AdminProductManager({
   const visibleProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
     if (!term) return products;
-    return products.filter((product) =>
-      [product.name_id, product.name_en, product.sku, product.brand ?? ''].some((field) =>
-        field.toLowerCase().includes(term),
-      ),
-    );
+    // Search by name, brand, category and material type.
+    const words = term.split(/\s+/).filter(Boolean);
+    return products.filter((product) => {
+      const haystack = [
+        product.name_id,
+        product.name_en,
+        product.sku,
+        product.brand ?? '',
+        product.material_type ?? '',
+        product.category ? `${product.category.name_id} ${product.category.name_en}` : '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return words.every((word) => haystack.includes(word));
+    });
   }, [products, search]);
 
-  const lowStockCount = products.filter((product) => product.stock <= 10).length;
+  const lowStockCount = products.filter(
+    (product) => product.stock <= lowStockThreshold(product),
+  ).length;
 
   function updateDraft(productId: string, patch: Partial<Draft>) {
     setDrafts((current) => ({
@@ -115,6 +150,22 @@ export function AdminProductManager({
         product.id === productId ? { ...product, product_images: images } : product,
       ),
     );
+  }
+
+  function updateProductVariants(productId: string, variants: ProductVariant[]) {
+    setProducts((current) =>
+      current.map((product) =>
+        product.id === productId ? { ...product, product_variants: variants } : product,
+      ),
+    );
+  }
+
+  function handleCreated(product: Product) {
+    setProducts((current) =>
+      [...current, product].sort((a, b) => a.name_id.localeCompare(b.name_id)),
+    );
+    setDrafts((current) => ({ ...current, [product.id]: toDraft(product) }));
+    setShowCreate(false);
   }
 
   async function handleSave(product: Product) {
@@ -141,6 +192,7 @@ export function AdminProductManager({
           stock: Number(draft.stock),
           minOrder: Number(draft.minOrder),
           isActive: draft.isActive,
+          isVisible: draft.isVisible,
         }),
       });
 
@@ -172,8 +224,27 @@ export function AdminProductManager({
           <Badge variant={lowStockCount > 0 ? 'warning' : 'success'}>
             {t('admin.lowStockCount', { count: lowStockCount })}
           </Badge>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setShowCreate((open) => !open)}
+            disabled={categories.length === 0}
+            title={categories.length === 0 ? t('admin.productCategoryEmpty') : undefined}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t('admin.addProduct')}
+          </Button>
         </div>
       </div>
+
+      {showCreate ? (
+        <AdminProductCreateForm
+          categories={categories}
+          language={language}
+          onCreated={handleCreated}
+          onCancel={() => setShowCreate(false)}
+        />
+      ) : null}
 
       <div className="relative max-w-sm">
         <Search
@@ -219,13 +290,25 @@ export function AdminProductManager({
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {product.sku}
+                        {product.brand ? ` · ${product.brand}` : ''}
                         {product.category
                           ? ` · ${localized(language, product.category.name_id, product.category.name_en)}`
                           : ''}
                       </p>
+                      {product.material_type ? (
+                        <p className="text-xs text-muted-foreground">{product.material_type}</p>
+                      ) : null}
                       <p className="text-xs text-muted-foreground">
-                        {money(language, Number(draft.price) || 0)} / {t(`units.${product.unit}`)}
+                        {money(language, Number(draft.price) || 0)} /{' '}
+                        {t(`units.${product.price_unit ?? product.unit}`)}
                       </p>
+                      {(product.product_variants?.length ?? 0) > 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          {t('admin.variantCount', {
+                            count: product.product_variants?.length ?? 0,
+                          })}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="px-3 py-3">
                       <Input
@@ -271,7 +354,7 @@ export function AdminProductManager({
                         aria-invalid={Boolean(rowError)}
                         className="w-24"
                       />
-                      {product.stock <= 10 ? (
+                      {product.stock <= lowStockThreshold(product) ? (
                         <p className="mt-1 text-xs font-medium text-warning-foreground dark:text-warning">
                           {t('admin.lowStock')}
                         </p>
@@ -293,18 +376,45 @@ export function AdminProductManager({
                       />
                     </td>
                     <td className="px-3 py-3">
-                      <button
-                        type="button"
-                        onClick={() => updateDraft(product.id, { isActive: !draft.isActive })}
-                        title={draft.isActive ? t('admin.deactivate') : t('admin.activate')}
-                      >
-                        <Badge variant={draft.isActive ? 'success' : 'secondary'}>
-                          {draft.isActive ? t('admin.active') : t('admin.inactive')}
-                        </Badge>
-                      </button>
+                      <div className="flex flex-col items-start gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateDraft(product.id, { isActive: !draft.isActive })}
+                          title={draft.isActive ? t('admin.deactivate') : t('admin.activate')}
+                        >
+                          <Badge variant={draft.isActive ? 'success' : 'secondary'}>
+                            {draft.isActive ? t('admin.active') : t('admin.inactive')}
+                          </Badge>
+                        </button>
+                        {merchandisingAvailable ? (
+                          <button
+                            type="button"
+                            onClick={() => updateDraft(product.id, { isVisible: !draft.isVisible })}
+                            title={
+                              draft.isVisible
+                                ? t('admin.hideFromWebsite')
+                                : t('admin.showOnWebsite')
+                            }
+                            aria-pressed={draft.isVisible}
+                          >
+                            <Badge variant={draft.isVisible ? 'outline' : 'warning'}>
+                              {draft.isVisible
+                                ? t('admin.visibleLabel')
+                                : t('admin.hiddenLabel')}
+                            </Badge>
+                          </button>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-2">
+                        {variantsAvailable ? (
+                          <AdminVariantManager
+                            product={product}
+                            language={language}
+                            onVariantsChange={updateProductVariants}
+                          />
+                        ) : null}
                         <AdminProductImageManager
                           product={product}
                           onImagesChange={updateProductImages}

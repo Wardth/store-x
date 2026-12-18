@@ -8,17 +8,19 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AddToCartButton } from '@/components/catalog/add-to-cart-button';
+import { Button } from '@/components/ui/button';
 import { Badge, Skeleton } from '@/components/ui/feedback';
 import type { AppLanguage } from '@/i18n/config';
 import { localized, money } from '@/lib/localized';
+import {
+  getActiveVariants,
+  getPrimaryImage,
+  getVariantPrice,
+  getVariantPrimaryImage,
+  isVariantPurchasable,
+} from '@/lib/product';
 import { calculateDiscountPercent, cn } from '@/lib/utils';
 import type { Product } from '@/types';
-
-function primaryImage(product: Product): string | null {
-  const images = product.product_images ?? [];
-  const primary = images.find((image) => image.is_primary) ?? images[0];
-  return primary?.url ?? null;
-}
 
 export function ProductCard({
   product,
@@ -35,10 +37,33 @@ export function ProductCard({
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const name = localized(language, product.name_id, product.name_en);
-  const image = primaryImage(product);
-  const imageCount = product.product_images?.length ?? 0;
-  const discount = calculateDiscountPercent(product.price, product.compare_at_price);
-  const isOutOfStock = product.stock <= 0;
+  const variants = getActiveVariants(product);
+  const hasVariants = variants.length > 0;
+  const variantImages = variants
+    .map((variant) => getVariantPrimaryImage(variant))
+    .filter((url): url is string => Boolean(url));
+  const variantPriceList = variants.map((variant) => getVariantPrice(product, variant));
+  const lowestVariantPrice = hasVariants ? Math.min(...variantPriceList) : product.price;
+  const priceRange = hasVariants
+    ? Math.min(...variantPriceList) !== Math.max(...variantPriceList)
+    : false;
+  const displayPrice = lowestVariantPrice;
+  const image = getPrimaryImage(product) ?? variantImages[0] ?? null;
+  const imageCount = Math.max(product.product_images?.length ?? 0, variantImages.length);
+  const discount = calculateDiscountPercent(
+    displayPrice,
+    priceRange ? null : product.compare_at_price,
+  );
+  const isOutOfStock = hasVariants
+    ? !variants.some((variant) => isVariantPurchasable(product, variant))
+    : product.stock <= 0;
+  const availableStock = hasVariants
+    ? variants.reduce(
+        (total, variant) =>
+          isVariantPurchasable(product, variant) ? total + Math.max(0, variant.stock) : total,
+        0,
+      )
+    : Math.max(0, product.stock);
 
   useEffect(() => {
     setImageLoaded(false);
@@ -123,12 +148,34 @@ export function ProductCard({
         </h3>
 
         <div className="mt-auto space-y-2">
+          {hasVariants ? (
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              aria-label={t('products.variantCount', { count: variants.length })}
+            >
+              {variants.slice(0, 6).map((variant) => (
+                <span
+                  key={variant.id}
+                  title={localized(language, variant.name_id, variant.name_en)}
+                  className="h-3.5 w-3.5 rounded-full border border-border"
+                  style={variant.color_hex ? { backgroundColor: variant.color_hex } : undefined}
+                />
+              ))}
+              {variants.length > 6 ? (
+                <span className="text-[10px] font-medium text-muted-foreground">
+                  +{variants.length - 6}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-baseline gap-2">
             <span className="text-base font-semibold text-primary">
-              {money(language, product.price)}
+              {priceRange ? `${t('products.priceFrom')} ` : ''}
+              {money(language, displayPrice)}
             </span>
             <span className="text-xs text-muted-foreground">/ {t(`units.${product.unit}`)}</span>
-            {product.compare_at_price && product.compare_at_price > product.price ? (
+            {!priceRange && product.compare_at_price && product.compare_at_price > displayPrice ? (
               <span className="text-xs text-muted-foreground line-through">
                 {money(language, product.compare_at_price)}
               </span>
@@ -137,22 +184,28 @@ export function ProductCard({
 
           {isOutOfStock ? (
             <p className="text-xs font-medium text-destructive">{t('products.outOfStock')}</p>
-          ) : product.stock <= 10 ? (
+          ) : availableStock <= 10 ? (
             <p className="text-xs font-medium text-warning-foreground dark:text-warning">
-              {t('products.onlyLeft', { count: product.stock })}
+              {t('products.onlyLeft', { count: availableStock })}
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">{t('products.inStock')}</p>
           )}
 
-          <AddToCartButton
-            productId={product.id}
-            stock={product.stock}
-            minOrder={product.min_order}
-            size="sm"
-            variant="outline"
-            fullWidth
-          />
+          {hasVariants ? (
+            <Button asChild size="sm" variant="outline" className="w-full">
+              <Link href={`/products/${product.slug}`}>{t('products.chooseVariant')}</Link>
+            </Button>
+          ) : (
+            <AddToCartButton
+              productId={product.id}
+              stock={product.stock}
+              minOrder={product.min_order}
+              size="sm"
+              variant="outline"
+              fullWidth
+            />
+          )}
         </div>
       </div>
     </article>

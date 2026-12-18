@@ -33,7 +33,7 @@ Siapkan database lebih dulu (lihat [`supabase/README.md`](supabase/README.md)):
 
 ```bash
 supabase link --project-ref <PROJECT_REF>
-supabase db push       # migrations 0001..0007
+supabase db push       # migrations 0001..0009
 psql "$DATABASE_URL" -f supabase/seed.sql   # data contoh (opsional)
 ```
 
@@ -192,6 +192,26 @@ Baris `product_images` menyimpan URL foto yang terhubung ke produk. Di mode demo
 foto disimpan sebagai data URL in-memory sehingga tidak memerlukan Supabase; seed
 demo juga memuat beberapa foto SVG bawaan untuk produk unggulan.
 
+Tombol **+ Tambah Produk** di `/admin/products` membuka form produk lengkap
+(informasi, harga modal opsional, harga jual/coret, satuan harga & stok, stok,
+minimum pembelian, batas peringatan stok, aktif/nonaktif, tampil di website,
+unggulan). SKU dan slug dibuat otomatis bila dikosongkan. Form juga memuat
+**katalog referensi material** (`src/lib/reference-catalog.ts`) untuk mengisi
+form dengan cepat; katalog ini hanya bantuan pengisian, bukan katalog toko, dan
+harga/stok selalu diisi admin.
+
+Setiap produk dapat memiliki **variasi warna** (tombol **Kelola warna**): nama
+warna, gambar utama + gambar tambahan (bucket Storage yang sama), SKU opsional,
+harga (kosong = ikut harga produk), stok sendiri, dan status aktif. Di halaman
+detail produk pelanggan, pilihan warna tampil sebagai thumbnail di atas jumlah
+pembelian; warna aktif ditandai border hitam, dan galeri, harga, stok, serta SKU
+ikut berganti. Gambar utama bisa diklik untuk zoom. Keranjang menyimpan
+`variant_id`, nama warna, SKU, gambar, harga, dan jumlah per baris; warna berbeda
+menjadi baris terpisah, sedangkan produk+warna yang sama menambah jumlah.
+Migrasi `0008_product_variants.sql` dan `0009_product_merchandising.sql`
+menyimpan semua data ini; tanpa migrasi tersebut service otomatis memakai jalur
+lama agar katalog tetap jalan.
+
 Login email tidak mengirim kode konfirmasi/OTP (akun Supabase Auth dibuat dengan
 `email_confirm: true`). Satu form menangani dua kondisi: email belum terdaftar →
 auto register sebagai customer (nama wajib diisi); email sudah terdaftar → auto
@@ -234,6 +254,16 @@ kendaraan, jadwal pengiriman, alamat, dan status pembayarannya.
 4. Uji kartu sandbox `4811 1111 1111 1114`, dan pastikan nominal notifikasi harus
    sama dengan `orders.total` — selisih sekecil apa pun ditolak.
 5. Notifikasi duplikat aman: pesanan yang sudah `paid` tidak diturunkan statusnya.
+6. Pemetaan status: `capture`/`settlement` → `paid` (kecuali `fraud_status = deny`
+   → `cancelled` dan `challenge` → tetap `pending_payment`), `pending`/`authorize`
+   → `pending_payment`, `deny`/`cancel` → `cancelled`, `expire` → `expired`,
+   `failure` → `pending_payment` + `failed`, `refund`/`partial_refund` →
+   `cancelled` + `refunded`. Pesanan `cancelled`/`expired` sudah mengembalikan stok,
+   jadi notifikasi `pending`/`expire` yang terlambat diabaikan; settlement terlambat
+   tetap diterima dan dicatat di log.
+7. Checkout menunggu Snap maksimal 2 detik. Kalau Midtrans lebih lambat, pesanan
+   tetap tersimpan dan halaman `/payment/[id]` menampilkan tombol **Bayar sekarang**
+   yang membuat transaksi Snap saat itu juga lewat `POST /api/orders/[number]/pay`.
 
 Tanpa kredensial Midtrans, checkout tetap membuat pesanan berstatus
 `pending_payment` dan halaman pembayaran menampilkan instruksi transfer bank dari
@@ -244,7 +274,7 @@ Tanpa kredensial Midtrans, checkout tetap membuat pesanan berstatus
 - [ ] `npm run check` dan `npm run test:db` bersih (lint, tsc, i18n, client boundary, SQL)
 - [ ] `npm run build` sukses
 - [ ] `DEMO_MODE` kosong/`false` (mode demo hanya untuk showcase, bukan produksi toko asli)
-- [ ] Migrasi `0001..0007` + seed sudah diterapkan ke project Supabase produksi
+- [ ] Migrasi `0001..0009` + seed sudah diterapkan ke project Supabase produksi
 - [ ] `AUTH_OTP_DEV_MODE=false`, `AUTH_SECRET` acak ≥32 karakter
 - [ ] Akun owner sudah didaftarkan manual di `public.profiles` (`role = 'owner'`)
 - [ ] `MIDTRANS_IS_PRODUCTION=true` dan URL notifikasi terdaftar
