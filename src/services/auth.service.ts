@@ -64,6 +64,28 @@ async function findAuthUserByEmail(admin: SupabaseClient, email: string): Promis
 }
 
 /**
+ * Case-insensitive profile lookup. The database enforces uniqueness on
+ * `lower(email)` (0006), so legacy rows with mixed-case/whitespace emails are
+ * still matched by the normalized email typed in the popup. LIKE wildcards in
+ * the address (`_`, `%`) are escaped so they match literally.
+ */
+async function findProfileByEmail(
+  admin: SupabaseClient,
+  normalizedEmail: string,
+): Promise<Profile | null> {
+  const escaped = normalizedEmail.replace(/[\\%_]/g, '\\$&');
+  const { data, error } = await admin
+    .from('profiles')
+    .select('*')
+    .ilike('email', escaped)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw new AppError('server_config', { message: error.message });
+  return asRow<Profile>(data);
+}
+
+/**
  * Creates the Supabase Auth account for an email sign-in. `email_confirm: true`
  * marks the address verified immediately, so GoTrue never sends a confirmation
  * code/email — matching the popup's passwordless, code-free flow.
@@ -327,18 +349,30 @@ export interface EmailLoginResult {
 }
 
 /**
- * Email sign-up/sign-in for the popup: name + email only, no OTP/confirmation.
+ * Email auto-register / auto-login for the popup: name + email only, no
+ * OTP/confirmation, one form for both cases.
  *
- * A new email is registered as a `customer`: the Supabase Auth account is created
- * with `email_confirm: true` (no email is sent) and mirrored into `public.profiles`.
- * An email that already belongs to a customer profile is rejected with
- * `email_in_use`; only owner profiles created manually in the database may sign in
- * again to manage the store. The existing HMAC session cookie keeps every protected
- * route unchanged.
+ * - Email not in `public.profiles` yet → register a new `customer`: the Supabase
+ *   Auth account is created with `email_confirm: true` (no email is sent) and
+ *   mirrored into `public.profiles` using the name typed in the popup. The name
+ *   is mandatory for this branch and `profiles.id` (the customer ID) is taken
+ *   from the new auth user so both tables share one ID.
+ * - Email already registered (customer or owner) → auto login with that stored
+ *   profile. No account is created, the stored display name is never overwritten
+ *   by the name typed in the popup, and a legacy mixed-case email row is rewritten
+ *   to its normalized lowercase form.
  *
- * Note: because there is no verification step, anyone who knows an owner email can
- * sign in as that address. Enable a verification method before exposing sensitive
- * owner data publicly.
+ * Email is the unique identity: it is trimmed, lowercased and matched
+ * case-insensitively against the `lower(email)` unique index (0006).
+ *
+ * Either way the session token is generated server-side, stored only as an HMAC
+ * hash and sent as an HttpOnly, SameSite=Lax cookie with a sliding TTL, so the
+ * session survives a page refresh and every protected route stays unchanged.
+ *
+ * Note: matching the email is the only verification step. Because there is no
+ * password/OTP challenge, anyone who knows an owner email can sign in as that
+ * address. Enable a real verification method (email/SMS OTP, password, or magic
+ * link) before exposing sensitive owner data publicly.
  */
 export async function loginWithEmail(
   fullName: string,
@@ -346,11 +380,12 @@ export async function loginWithEmail(
   meta: { ip?: string; userAgent?: string },
 ): Promise<EmailLoginResult> {
   const normalizedEmail = email.trim().toLowerCase();
+  const typedName = fullName.trim();
 
   if (isDemoMode()) {
     // In DEMO_MODE there is no database to seed manually, so ADMIN_EMAILS acts
     // as the list of demo owner accounts.
-    const profile = demoLoginWithEmail(fullName, normalizedEmail, isAdminEmail(normalizedEmail));
+    const profile = demoLoginWithEmail(typedName, normalizedEmail, isAdminEmail(normalizedEmail));
     const demoSession = await createSession(profile.id, meta);
     return {
       token: demoSession.token,
@@ -360,36 +395,23 @@ export async function loginWithEmail(
   }
 
   const admin = getSupabaseAdmin();
-
-  const { data: existingRow, error: lookupError } = await admin
-    .from('profiles')
-    .select('*')
-    .eq('email', normalizedEmail)
-    .maybeSingle();
-
-  if (lookupError) {
-    throw new AppError('server_config', { message: lookupError.message });
-  }
-
-  let profile = asRow<Profile>(existingRow);
+  let profile = await findProfileByEmail(admin, normalizedEmail);
 
   if (profile) {
-    // Only the owner/admin account (created manually in the database) may sign in
-    // again. Existing customer emails are rejected as already used.
-    if (profile.role !== 'owner') throw new AppError('email_in_use');
-
-    // Keep the display name entered in the popup in sync with the profile.
-    if (fullName && profile.full_name !== fullName) {
-      const { data: renamed } = await admin
+    // Email already registered → auto login. The stored profile (and its display
+    // name) is used as-is; the name typed in the popup is intentionally ignored.
+    if (profile.email && profile.email !== normalizedEmail) {
+      // Legacy row saved before normalization: rewrite it to lowercase/trimmed.
+      const { data: normalized } = await admin
         .from('profiles')
-        .update({ full_name: fullName })
+        .update({ email: normalizedEmail })
         .eq('id', profile.id)
         .select('*')
         .maybeSingle();
-      if (renamed) profile = renamed as Profile;
+      if (normalized) profile = normalized as Profile;
     }
 
-    // Backfill the Supabase Auth link for owners inserted manually into the DB.
+    // Backfill the Supabase Auth link for profiles inserted manually into the DB.
     if (!profile.auth_user_id) {
       try {
         const authUser = await ensureAuthUser(admin, normalizedEmail, profile.full_name);
@@ -408,12 +430,17 @@ export async function loginWithEmail(
       }
     }
   } else {
-    const authUser = await ensureAuthUser(admin, normalizedEmail, fullName);
+    // Email is new → auto register as customer. The name is mandatory here only.
+    if (typedName.length < 2) {
+      throw new AppError('invalid_request', { messageKey: 'validation.nameMin' });
+    }
+
+    const authUser = await ensureAuthUser(admin, normalizedEmail, typedName);
     const { data: created, error: insertError } = await admin
       .from('profiles')
       .insert({
         id: authUser.id,
-        full_name: fullName,
+        full_name: typedName,
         phone: null,
         email: normalizedEmail,
         auth_user_id: authUser.id,
@@ -424,18 +451,9 @@ export async function loginWithEmail(
 
     if (insertError) {
       if (insertError.code === '23505') {
-        // Concurrent registration: another request created the profile first.
-        const { data: raced } = await admin
-          .from('profiles')
-          .select('*')
-          .eq('email', normalizedEmail)
-          .maybeSingle();
-        const racedProfile = asRow<Profile>(raced);
-        if (racedProfile?.role === 'owner') {
-          profile = racedProfile;
-        } else if (racedProfile) {
-          throw new AppError('email_in_use');
-        }
+        // Concurrent submit: another request registered this email first, so
+        // fall back to auto-login with that stored profile.
+        profile = await findProfileByEmail(admin, normalizedEmail);
       }
       if (!profile) {
         throw new AppError('server_config', { message: insertError.message });

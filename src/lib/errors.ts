@@ -18,7 +18,6 @@ export type AppErrorCode =
   | 'checkout_failed'
   | 'payment_failed'
   | 'already_paid'
-  | 'email_in_use'
   | 'server_config'
   | 'conflict';
 
@@ -42,7 +41,6 @@ const STATUS_BY_CODE: Record<AppErrorCode, number> = {
   checkout_failed: 500,
   payment_failed: 502,
   already_paid: 409,
-  email_in_use: 409,
   server_config: 500,
   conflict: 409,
 };
@@ -68,7 +66,6 @@ const MESSAGE_KEY_BY_CODE: Record<AppErrorCode, string> = {
   checkout_failed: 'errors.checkoutFailed',
   payment_failed: 'errors.paymentFailed',
   already_paid: 'errors.alreadyPaid',
-  email_in_use: 'errors.emailInUse',
   server_config: 'errors.serverConfig',
   conflict: 'errors.generic',
 };

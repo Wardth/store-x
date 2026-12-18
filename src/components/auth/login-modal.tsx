@@ -47,9 +47,13 @@ export function LoginModal({ open, onDismiss }: { open: boolean; onDismiss: () =
   }
 
   /**
-   * Registers a new customer with name + email (or signs in an existing owner).
-   * The server creates the Supabase Auth account already confirmed, so there is
-   * no OTP/confirmation-code step. Existing customer emails are rejected.
+   * One form for both flows: the server auto-registers an unknown email as a new
+   * customer, and auto-logs-in a known email with its stored profile (the stored
+   * name wins). The name is mandatory only for a new registration — the server
+   * enforces that and answers `validation.nameMin`, which is shown below the
+   * form — so a returning customer can sign in with just their email.
+   * `POST /api/auth/email` creates the Supabase Auth account already confirmed,
+   * so there is no OTP/confirmation-code step in either case.
    */
   async function handleSignIn(event?: FormEvent) {
     event?.preventDefault();
@@ -57,7 +61,8 @@ export function LoginModal({ open, onDismiss }: { open: boolean; onDismiss: () =
 
     setTouched({ name: true, email: true });
 
-    if (fullName.trim().length < 2) {
+    const trimmedName = fullName.trim();
+    if (trimmedName.length === 1) {
       setError(t('validation.nameMin'));
       return;
     }
@@ -71,7 +76,7 @@ export function LoginModal({ open, onDismiss }: { open: boolean; onDismiss: () =
     try {
       const data = await apiFetch<EmailLoginResponse>('/api/auth/email', {
         method: 'POST',
-        body: JSON.stringify({ fullName: fullName.trim(), email: normalizeEmail(email) }),
+        body: JSON.stringify({ fullName: trimmedName, email: normalizeEmail(email) }),
       });
       onAuthenticated(data.user);
       resetForm();

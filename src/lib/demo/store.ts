@@ -1535,28 +1535,39 @@ export function demoVerifyOtp(phone: string, code: string): Profile {
 }
 
 /**
- * Email sign-up in demo mode: new emails become customers, existing customer
- * emails are rejected, and pre-seeded owners (via ADMIN_EMAILS) may sign in.
+ * Email auto register / auto login in demo mode, mirroring `loginWithEmail`:
+ * - New email → registers a customer and requires a name (min 2 chars).
+ * - Existing email → reuses the stored profile without overwriting its display
+ *   name; in DEMO_MODE `ADMIN_EMAILS` doubles as the owner list, so it promotes
+ *   an existing profile to owner when listed there.
  */
 export function demoLoginWithEmail(fullName: string, email: string, isOwner = false): Profile {
   const state = db();
   const normalized = email.trim().toLowerCase();
+  const typedName = fullName.trim();
   const existing = [...state.profiles.values()].find(
     (profile) => profile.email?.toLowerCase() === normalized,
   );
 
   if (existing) {
-    if (existing.role !== 'owner') throw new AppError('email_in_use');
-    existing.full_name = fullName;
-    existing.updated_at = nowIso();
+    // Auto login: reuse the stored profile (display name is not overwritten).
+    if (isOwner && existing.role !== 'owner') {
+      existing.role = 'owner';
+      existing.updated_at = nowIso();
+    }
     demoEnsureCartId(existing.id);
     return { ...existing };
+  }
+
+  // New registration: the name is mandatory and used as the customer's name.
+  if (typedName.length < 2) {
+    throw new AppError('invalid_request', { messageKey: 'validation.nameMin' });
   }
 
   const timestamp = nowIso();
   const profile: Profile = {
     id: nextId('profile'),
-    full_name: fullName,
+    full_name: typedName,
     phone: null,
     email: normalized,
     role: isOwner ? 'owner' : 'customer',

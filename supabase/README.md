@@ -57,14 +57,21 @@ pesanan, alamat default tunggal, dan visibilitas RLS untuk role `anon`.
 | `promo_codes` | `select` publik hanya saat aktif dan berada di rentang `starts_at`..`ends_at` |
 | `profiles`, `carts`, `cart_items`, `addresses`, `orders`, `order_items`, `promo_redemptions`, `auth_otps`, `auth_sessions` | RLS aktif tanpa policy → **deny-all** untuk anon/authenticated |
 
-Login pop-up memakai nama + email. Email baru otomatis terdaftar sebagai `customer`:
-server membuat akun **Supabase Auth** (`auth.users`, `email_confirm: true` sehingga
-tidak ada kode/email konfirmasi), menyimpannya di `public.profiles` (`email`,
-`auth_user_id`, `phone` nullable), lalu menerbitkan cookie sesi HttpOnly bertanda
-tangan HMAC (`src/lib/session.ts`). Email customer yang sudah ada di `profiles`
-ditolak dengan kode `email_in_use` (pesan "Email sudah dipakai"). Akun owner/admin
-tidak dibuat dari pop-up: daftarkan manual di `public.profiles` dengan
-`role = 'owner'`; saat login pertama, `auth_user_id` ditautkan otomatis. Karena sesi
+Login pop-up memakai nama + email dalam satu form (auto register & auto login).
+Email baru otomatis terdaftar sebagai `customer` (nama wajib diisi): server membuat
+akun **Supabase Auth** (`auth.users`, `email_confirm: true` sehingga tidak ada
+kode/email konfirmasi), menyimpannya di `public.profiles` (`email`, `auth_user_id`,
+`phone` nullable), lalu menerbitkan cookie sesi HttpOnly bertanda tangan HMAC
+(`src/lib/session.ts`). Email yang sudah ada di `profiles` (customer maupun owner)
+langsung login otomatis: tidak ada akun baru yang dibuat dan `full_name` tersimpan
+tidak ditimpa oleh nama yang diketik di pop-up (nama boleh kosong untuk email yang
+sudah terdaftar). Email unik lewat index `profiles_email_key` pada
+`lower(email)` (0006): aplikasi men-trim dan me-lowercase email, mencocokkan
+case-insensitive, dan menormalkan baris lama yang masih mixed-case saat login.
+`/api/auth/email` dibatasi per IP (30 per 10 menit) dan per email (10 per 10
+menit). Akun owner/admin tidak dibuat dari
+pop-up: daftarkan manual di `public.profiles` dengan `role = 'owner'`; saat login
+pertama, `auth_user_id` ditautkan otomatis. Karena sesi
 aplikasi tetap cookie kustom, belum ada policy `auth.uid()`; akses data pembeli
 selalu lewat service role di server dan difilter dengan `profile_id` di level
 service. Endpoint OTP lama (`auth_otps`) tetap tersedia untuk kompatibilitas.

@@ -32,8 +32,19 @@ export const emailInputSchema = z
   .pipe(z.string().min(1, 'validation.emailRequired').max(EMAIL_MAX_LENGTH, 'validation.emailInvalid'))
   .refine((value) => isValidEmail(value), { message: 'validation.emailInvalid' });
 
+/**
+ * Name is required only when registering a new email; for an existing email the
+ * stored profile name wins and the typed name is ignored, so the schema accepts an
+ * empty/omitted name and `loginWithEmail` enforces the minimum on registration.
+ */
+const optionalFullNameSchema = z
+  .string({ invalid_type_error: 'validation.nameMin' })
+  .optional()
+  .transform((value) => sanitizeText(value ?? ''))
+  .pipe(z.string().max(80, 'validation.nameMax'));
+
 export const requestEmailLoginSchema = z.object({
-  fullName: fullNameSchema,
+  fullName: optionalFullNameSchema,
   email: emailInputSchema,
 });
 

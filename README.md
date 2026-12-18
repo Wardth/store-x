@@ -8,10 +8,11 @@ dan riwayat pesanan — dua bahasa (Bahasa Indonesia / English) dengan harga Rup
 
 Dibangun dengan **Next.js 14 App Router**, **TypeScript strict**, **Tailwind CSS**,
 **Supabase** (Postgres + Storage + Auth) dan **Midtrans Snap**. Pop-up login memakai
-nama + email: email baru otomatis terdaftar sebagai customer dengan akun Supabase
-Auth yang sudah terkonfirmasi (tanpa kode konfirmasi), email customer yang sudah ada
-ditolak, sedangkan akun owner/admin didaftarkan manual di database. Sesi pembeli
-memakai cookie HttpOnly bertanda HMAC.
+nama + email dalam satu form (**auto register & auto login**): email baru otomatis
+terdaftar sebagai customer dengan akun Supabase Auth yang sudah terkonfirmasi (tanpa
+kode konfirmasi), sedangkan email yang sudah terdaftar langsung masuk memakai profil
+lama (nama tersimpan tidak ditimpa). Akun owner/admin didaftarkan manual di database.
+Sesi pembeli memakai cookie HttpOnly bertanda HMAC.
 
 ## Identitas toko
 
@@ -57,9 +58,9 @@ Yang berlaku saat mode demo aktif:
   `src/lib/demo/dummy-images.ts`, sedangkan produk lain tetap memakai placeholder
   agar alur unggah foto owner tetap bisa diuji dari kondisi kosong;
 - login cukup dengan nama + email (email dinormalisasi lowercase) tanpa kode
-  konfirmasi; email baru otomatis terdaftar sebagai customer dan email customer
-  yang sudah ada ditolak dengan pesan "Email sudah dipakai". Endpoint OTP lama
-  (`/api/auth/otp/*`) tetap ada memakai kode demo `123456` bila perlu;
+  konfirmasi; email baru otomatis terdaftar sebagai customer dan email yang sudah
+  terdaftar langsung masuk (auto login) memakai nama yang tersimpan. Endpoint OTP
+  lama (`/api/auth/otp/*`) tetap ada memakai kode demo `123456` bila perlu;
 - checkout meminta pembeli memilih kendaraan pengiriman (contoh: **Mobil Kecil**
   Rp50.000 atau **Mobil Besar** Rp150.000) dan jam pengiriman yang tersedia; tarif,
   status aktif, dan jam harian diatur dari `/admin/shipping`, jam yang sudah lewat
@@ -170,8 +171,9 @@ update public.profiles set role = 'owner' where lower(email) = lower('pemilik@to
 
 Saat owner masuk lewat pop-up memakai email tersebut, server menautkan akun
 Supabase Auth (`auth_user_id`) secara otomatis. Email baru dari pop-up selalu
-terdaftar sebagai `customer`; email customer yang sudah ada ditolak dengan pesan
-**Email sudah dipakai**. Nomor HP pada `ADMIN_PHONES` tetap berlaku untuk alur OTP
+terdaftar sebagai `customer`; email yang sudah ada di `profiles` (customer maupun
+owner) langsung login otomatis tanpa membuat akun baru dan tanpa menimpa nama
+tersimpan. Nomor HP pada `ADMIN_PHONES` tetap berlaku untuk alur OTP
 lama. Pemilik melihat tautan **Kelola Toko** di navbar (dan di menu akun) menuju `/admin`:
 
 - `/admin/products` — cari produk, ubah harga, harga coret, stok, minimal order,
@@ -191,10 +193,18 @@ foto disimpan sebagai data URL in-memory sehingga tidak memerlukan Supabase; see
 demo juga memuat beberapa foto SVG bawaan untuk produk unggulan.
 
 Login email tidak mengirim kode konfirmasi/OTP (akun Supabase Auth dibuat dengan
-`email_confirm: true`). Email customer yang sudah terdaftar tidak dapat masuk lagi,
-tetapi karena owner tetap bisa masuk tanpa verifikasi, siapa pun yang mengetahui
-email owner dapat masuk sebagai owner. Untuk produksi publik, aktifkan verifikasi
-(OTP/magic link/password) sebelum menyimpan data sensitif.
+`email_confirm: true`). Satu form menangani dua kondisi: email belum terdaftar →
+auto register sebagai customer (nama wajib diisi); email sudah terdaftar → auto
+login memakai profil tersimpan (nama yang tersimpan tidak ditimpa, nama di pop-up
+diabaikan dan boleh kosong). Email adalah identitas unik: di-trim, di-lowercase, dan
+dicocokkan case-insensitive terhadap unique index `lower(email)` di
+`public.profiles`; baris lama yang masih mixed-case dinormalkan saat login. Endpoint
+`/api/auth/email` dibatasi per IP dan per email. Session token dibuat di server,
+disimpan hanya sebagai hash HMAC, dan dikirim sebagai cookie HttpOnly `SameSite=Lax`
+sehingga tetap aktif setelah refresh. Karena tidak ada verifikasi kepemilikan email,
+siapa pun yang mengetahui email owner dapat masuk sebagai owner. Untuk produksi
+publik, aktifkan verifikasi (OTP/magic link/password) sebelum menyimpan data
+sensitif.
 
 Halaman detail produk menampilkan galeri: tombol panah, thumbnail, navigasi keyboard,
 dan geser (swipe) di layar sentuh. Foto dengan tanda **Utama** dipakai sebagai cover
