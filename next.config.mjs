@@ -26,6 +26,10 @@ const nextConfig = {
       { protocol: 'https', hostname: '**.supabase.co' },
       { protocol: 'https', hostname: '**.supabase.in' },
     ],
+    // Keep optimized product photos cached for 30 days. The default (60s) made
+    // Next.js re-download/re-resize Supabase photos again and again, which is
+    // what made the storefront show blank (white) image boxes on slow visits.
+    minimumCacheTTL: 60 * 60 * 24 * 30,
   },
   async headers() {
     return [

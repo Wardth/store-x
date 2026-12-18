@@ -86,11 +86,13 @@ export function CartLine({ item, language }: { item: CartItem; language: AppLang
             </Link>
             {variantName ? (
               <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span
-                  aria-hidden="true"
-                  className="h-3 w-3 rounded-full border border-border"
-                  style={{ backgroundColor: variant?.color_hex ?? 'transparent' }}
-                />
+                {variant?.color_hex ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 rounded-full border border-border"
+                    style={{ backgroundColor: variant.color_hex }}
+                  />
+                ) : null}
                 <span>{variantName}</span>
                 {variant ? <span aria-hidden="true">·</span> : null}
                 {variant ? <span>{variant.sku}</span> : null}

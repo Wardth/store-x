@@ -10,10 +10,10 @@ import {
   Plus,
   Save,
   Trash2,
+  X,
 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -55,6 +55,60 @@ function tabClass(active: boolean): string {
   );
 }
 
+/** Unsaved new variant kept in the parent so switching tabs never loses input. */
+interface VariantDraftEntry {
+  key: string;
+  draft: VariantFormDraft;
+  images: PendingImage[];
+}
+
+const DRAFT_PREFIX = 'draft:';
+
+function newDraftKey(): string {
+  return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function hasDraftData(entry: VariantDraftEntry): boolean {
+  const { draft } = entry;
+  return (
+    entry.images.length > 0 ||
+    draft.nameId.trim() !== '' ||
+    draft.sku.trim() !== '' ||
+    draft.description.trim() !== '' ||
+    draft.price.trim() !== '' ||
+    draft.comparePrice.trim() !== '' ||
+    draft.stock !== '0' ||
+    draft.minOrder !== '1'
+  );
+}
+
+/** Small red X at the top-right corner of a variant tab (removes it). */
+function TabRemoveButton({
+  label,
+  onClick,
+  disabled = false,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="absolute -right-2 -top-2 z-10 grid h-6 w-6 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-soft transition-colors hover:border-destructive hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+    >
+      <X className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+  );
+}
+
 export function AdminProductDetailManager({
   product,
   categories,
@@ -71,27 +125,38 @@ export function AdminProductDetailManager({
   variantDetailsAvailable: boolean;
 }) {
   const { t } = useTranslation();
-  const router = useRouter();
 
   const [current, setCurrent] = useState(product);
   const [variants, setVariants] = useState<ProductVariant[]>(() =>
     sortVariants(product.product_variants ?? []),
   );
+  // New variants start as drafts owned by this component, so their fields and
+  // photos survive when the owner jumps back to the "Produk Utama" tab.
+  const [drafts, setDrafts] = useState<VariantDraftEntry[]>([]);
   const [selected, setSelected] = useState<string>('main');
+  const [busyVariantId, setBusyVariantId] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrent(product);
     setVariants(sortVariants(product.product_variants ?? []));
   }, [product]);
 
+  const selectedDraftKey = selected.startsWith(DRAFT_PREFIX)
+    ? selected.slice(DRAFT_PREFIX.length)
+    : null;
   const selectedVariant =
-    selected === 'main' || selected === 'new'
+    selected === 'main' || selectedDraftKey
       ? null
       : (variants.find((variant) => variant.id === selected) ?? null);
 
   useEffect(() => {
-    if (selected !== 'main' && selected !== 'new' && !selectedVariant) setSelected('main');
-  }, [selected, selectedVariant]);
+    if (selected === 'main') return;
+    if (selectedDraftKey) {
+      if (!drafts.some((entry) => entry.key === selectedDraftKey)) setSelected('main');
+      return;
+    }
+    if (!variants.some((variant) => variant.id === selected)) setSelected('main');
+  }, [drafts, selected, selectedDraftKey, variants]);
 
   const categoryName = current.category
     ? localized(language, current.category.name_id, current.category.name_en)
@@ -101,27 +166,86 @@ export function AdminProductDetailManager({
     const sorted = sortVariants(next);
     setVariants(sorted);
     setCurrent((previous) => ({ ...previous, product_variants: sorted }));
-    router.refresh();
   }
 
   function handleMainSaved(saved: Product) {
     setCurrent(saved);
     setVariants(sortVariants(saved.product_variants ?? []));
-    router.refresh();
+  }
+
+  function handleProductImagesChange(images: ProductImage[]) {
+    setCurrent((previous) => ({ ...previous, product_images: images }));
   }
 
   function handleVariantSaved(saved: ProductVariant) {
     commitVariants(variants.map((variant) => (variant.id === saved.id ? saved : variant)));
   }
 
-  function handleVariantCreated(saved: ProductVariant) {
-    commitVariants([...variants, saved]);
-    setSelected(saved.id);
-  }
-
   function handleVariantDeleted(variantId: string) {
     commitVariants(variants.filter((variant) => variant.id !== variantId));
-    setSelected('main');
+    setSelected((previous) => (previous === variantId ? 'main' : previous));
+  }
+
+  /** X on a saved variant tab: asks for confirmation, then deletes it. */
+  async function removeVariant(variantId: string) {
+    if (busyVariantId) return;
+    if (!window.confirm(t('admin.variantDeleteConfirm'))) return;
+
+    setBusyVariantId(variantId);
+    try {
+      await apiFetch<{ variantId: string }>('/api/admin/products/variants', {
+        method: 'DELETE',
+        body: JSON.stringify({ variantId }),
+      });
+      toast.success(t('admin.variantDeleted'));
+      handleVariantDeleted(variantId);
+    } catch (error) {
+      toast.error(resolveApiError(error, t));
+    } finally {
+      setBusyVariantId(null);
+    }
+  }
+
+  function addDraftVariant() {
+    const key = newDraftKey();
+    setDrafts((previous) => [
+      ...previous,
+      { key, draft: emptyVariantDraft(), images: [] },
+    ]);
+    setSelected(`${DRAFT_PREFIX}${key}`);
+  }
+
+  /** X on a draft tab: discards the unsaved variant (asks first if it has data). */
+  function removeDraftVariant(key: string) {
+    const entry = drafts.find((item) => item.key === key);
+    if (!entry) return;
+    if (hasDraftData(entry) && !window.confirm(t('admin.discardDraftConfirm'))) return;
+
+    entry.images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+    setDrafts((previous) => previous.filter((item) => item.key !== key));
+    setSelected((previous) => (previous === `${DRAFT_PREFIX}${key}` ? 'main' : previous));
+  }
+
+  function updateDraft(key: string, patch: Partial<VariantFormDraft>) {
+    setDrafts((previous) =>
+      previous.map((entry) =>
+        entry.key === key ? { ...entry, draft: { ...entry.draft, ...patch } } : entry,
+      ),
+    );
+  }
+
+  function updateDraftImages(key: string, images: PendingImage[]) {
+    setDrafts((previous) =>
+      previous.map((entry) => (entry.key === key ? { ...entry, images } : entry)),
+    );
+  }
+
+  function handleDraftCreated(key: string, saved: ProductVariant) {
+    const entry = drafts.find((item) => item.key === key);
+    entry?.images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+    setDrafts((previous) => previous.filter((item) => item.key !== key));
+    commitVariants([...variants, saved]);
+    setSelected(saved.id);
   }
 
   function stepVariant(delta: number) {
@@ -236,45 +360,91 @@ export function AdminProductDetailManager({
             const thumb = sortedImages[0]?.url ?? null;
 
             return (
-              <button
-                key={variant.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSelected(variant.id)}
-                title={label}
-                className={tabClass(active)}
-              >
-                <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded bg-muted">
-                  {thumb ? (
-                    <Image src={thumb} alt="" fill sizes="36px" className="object-cover" />
-                  ) : (
+              <div key={variant.id} className="relative">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelected(variant.id)}
+                  title={variant.is_active ? label : `${label} · ${t('admin.inactive')}`}
+                  className={cn(tabClass(active), 'pr-8')}
+                >
+                  <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded bg-muted">
+                    {thumb ? (
+                      <Image
+                        src={thumb}
+                        alt=""
+                        fill
+                        sizes="36px"
+                        loading="eager"
+                        className="object-cover"
+                      />
+                    ) : variant.color_hex ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0"
+                        style={{ backgroundColor: variant.color_hex }}
+                      />
+                    ) : (
+                      <span className="absolute inset-0 grid place-items-center text-muted-foreground">
+                        <Package className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      'max-w-[10rem] truncate',
+                      variant.is_active ? undefined : 'text-muted-foreground',
+                    )}
+                  >
+                    {label}
+                  </span>
+                  {variant.is_active ? null : (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-0"
-                      style={{ backgroundColor: variant.color_hex ?? '#e5e7eb' }}
+                      title={t('admin.inactive')}
+                      className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground"
                     />
                   )}
-                </span>
-                <span className="max-w-[10rem] truncate">{label}</span>
-                {variant.is_active ? null : (
-                  <span
-                    aria-hidden="true"
-                    title={t('admin.inactive')}
-                    className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground"
-                  />
-                )}
-              </button>
+                </button>
+                <TabRemoveButton
+                  label={t('admin.variantDelete')}
+                  onClick={() => void removeVariant(variant.id)}
+                  disabled={busyVariantId === variant.id}
+                />
+              </div>
             );
           })}
 
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => setSelected('new')}
-            aria-pressed={selected === 'new'}
-          >
+          {drafts.map((entry) => {
+            const key = `${DRAFT_PREFIX}${entry.key}`;
+            const active = selected === key;
+            const label = entry.draft.nameId.trim() || t('admin.newVariantTab');
+
+            return (
+              <div key={entry.key} className="relative">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelected(key)}
+                  title={label}
+                  className={cn(tabClass(active), 'pr-8')}
+                >
+                  <span className="grid h-9 w-9 place-items-center rounded bg-muted text-muted-foreground">
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="max-w-[10rem] truncate">{label}</span>
+                </button>
+                <TabRemoveButton
+                  label={t('admin.removeDraftVariant')}
+                  onClick={() => removeDraftVariant(entry.key)}
+                />
+              </div>
+            );
+          })}
+
+          <Button type="button" size="sm" variant="outline" onClick={addDraftVariant}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             {t('admin.addVariant')}
           </Button>
@@ -309,7 +479,9 @@ export function AdminProductDetailManager({
       </div>
 
 
-      {selected === 'main' ? (
+      {/* Panels stay mounted (hidden when inactive) so unsaved input in the main
+          product and in every variant/draft survives switching tabs. */}
+      <div className={selected === 'main' ? undefined : 'hidden'}>
         <MainProductPanel
           key={current.id}
           product={current}
@@ -318,33 +490,42 @@ export function AdminProductDetailManager({
           merchandisingAvailable={merchandisingAvailable}
           hasVariants={variants.length > 0}
           onSaved={handleMainSaved}
+          onImagesChange={handleProductImagesChange}
         />
-      ) : null}
+      </div>
 
-      {selected === 'new' ? (
-        <NewVariantPanel
-          product={current}
-          variantDetailsAvailable={variantDetailsAvailable}
-          onCreated={handleVariantCreated}
-          onCancel={() => setSelected('main')}
-        />
-      ) : null}
+      {variants.map((variant, index) => (
+        <div key={variant.id} className={selected === variant.id ? undefined : 'hidden'}>
+          <VariantPanel
+            variant={variant}
+            variantDetailsAvailable={variantDetailsAvailable}
+            onSaved={handleVariantSaved}
+            onDeleted={handleVariantDeleted}
+            onMoveUp={() => moveVariant(index, -1)}
+            onMoveDown={() => moveVariant(index, 1)}
+            canMoveUp={index > 0}
+            canMoveDown={index < variants.length - 1}
+          />
+        </div>
+      ))}
 
-      {selectedVariant ? (
-        <VariantPanel
-          key={selectedVariant.id}
-          variant={selectedVariant}
-          variantDetailsAvailable={variantDetailsAvailable}
-          onSaved={handleVariantSaved}
-          onDeleted={handleVariantDeleted}
-          onMoveUp={() => moveVariant(variants.findIndex((v) => v.id === selectedVariant.id), -1)}
-          onMoveDown={() => moveVariant(variants.findIndex((v) => v.id === selectedVariant.id), 1)}
-          canMoveUp={variants.findIndex((v) => v.id === selectedVariant.id) > 0}
-          canMoveDown={
-            variants.findIndex((v) => v.id === selectedVariant.id) < variants.length - 1
-          }
-        />
-      ) : null}
+      {drafts.map((entry) => (
+        <div
+          key={entry.key}
+          className={selected === `${DRAFT_PREFIX}${entry.key}` ? undefined : 'hidden'}
+        >
+          <DraftVariantPanel
+            draftKey={entry.key}
+            product={current}
+            variantDetailsAvailable={variantDetailsAvailable}
+            draft={entry.draft}
+            images={entry.images}
+            onChangeDraft={updateDraft}
+            onChangeImages={updateDraftImages}
+            onCreated={handleDraftCreated}
+          />
+        </div>
+      ))}
     </section>
   );
 }
@@ -400,6 +581,7 @@ function MainProductPanel({
   merchandisingAvailable,
   hasVariants,
   onSaved,
+  onImagesChange,
 }: {
   product: Product;
   categories: Category[];
@@ -407,6 +589,7 @@ function MainProductPanel({
   merchandisingAvailable: boolean;
   hasVariants: boolean;
   onSaved: (product: Product) => void;
+  onImagesChange?: (images: ProductImage[]) => void;
 }) {
   const { t } = useTranslation();
 
@@ -530,7 +713,11 @@ function MainProductPanel({
           </Badge>
           <AdminProductImageManager
             product={{ ...product, product_images: images }}
-            onImagesChange={(_, next) => setImages(sortProductImages(next))}
+            onImagesChange={(_, next) => {
+              const sorted = sortProductImages(next);
+              setImages(sorted);
+              onImagesChange?.(sorted);
+            }}
           />
         </div>
         <p className="text-xs text-muted-foreground">{t('admin.productImagesHint')}</p>
@@ -546,6 +733,7 @@ function MainProductPanel({
                   alt={image.alt ?? product.name_id}
                   fill
                   sizes="(max-width: 640px) 30vw, 140px"
+                  loading="eager"
                   className="object-cover"
                 />
                 {image.is_primary ? (
@@ -773,9 +961,36 @@ function VariantPanel({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isTogglingActive, setIsTogglingActive] = useState(false);
+  const idPrefix = `variant-${variant.id}`;
 
   function patch(next: Partial<VariantFormDraft>) {
     setDraft((current) => ({ ...current, ...next }));
+  }
+
+  /**
+   * Active/inactive is applied immediately (own PATCH) so the owner can hide an
+   * out-of-stock variant without waiting for — or losing — other unsaved edits.
+   */
+  async function handleToggleActive() {
+    if (isTogglingActive || isSaving || isDeleting) return;
+    const next = !draft.isActive;
+
+    setIsTogglingActive(true);
+    setError(null);
+    try {
+      const saved = await apiFetch<ProductVariant>('/api/admin/products/variants', {
+        method: 'PATCH',
+        body: JSON.stringify({ variantId: variant.id, isActive: next }),
+      });
+      setDraft((current) => ({ ...current, isActive: next }));
+      onSaved({ ...variant, ...saved });
+      toast.success(next ? t('admin.variantActivated') : t('admin.variantDeactivated'));
+    } catch (toggleError) {
+      setError(resolveApiError(toggleError, t));
+    } finally {
+      setIsTogglingActive(false);
+    }
   }
 
   async function handleSave() {
@@ -878,6 +1093,33 @@ function VariantPanel({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border bg-secondary/30 px-3 py-2">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={draft.isActive}
+          aria-label={t('admin.variantActiveLabel')}
+          onClick={() => void handleToggleActive()}
+          disabled={isSaving || isDeleting || isTogglingActive}
+          className={cn(
+            'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60',
+            draft.isActive ? 'bg-primary' : 'bg-muted-foreground/35',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'inline-block h-5 w-5 transform rounded-full bg-background shadow transition-transform',
+              draft.isActive ? 'translate-x-[22px]' : 'translate-x-0.5',
+            )}
+          />
+        </button>
+        <span className="text-sm font-medium">
+          {draft.isActive ? t('admin.active') : t('admin.inactive')}
+        </span>
+        <span className="text-xs text-muted-foreground">{t('admin.variantActiveHint')}</span>
+      </div>
+
       <AdminVariantImageGrid
         variantId={variant.id}
         images={variant.variant_images ?? []}
@@ -889,11 +1131,11 @@ function VariantPanel({
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="md:col-span-2">
-          <Label htmlFor="variant-detail-name" required>
+          <Label htmlFor={`${idPrefix}-name`} required>
             {t('admin.variantNameId')}
           </Label>
           <Input
-            id="variant-detail-name"
+            id={`${idPrefix}-name`}
             value={draft.nameId}
             onChange={(event) => patch({ nameId: event.target.value })}
             placeholder={t('admin.variantNamePlaceholder')}
@@ -901,9 +1143,9 @@ function VariantPanel({
           />
         </div>
         <div>
-          <Label htmlFor="variant-detail-sku">{t('admin.variantSku')}</Label>
+          <Label htmlFor={`${idPrefix}-sku`}>{t('admin.variantSku')}</Label>
           <Input
-            id="variant-detail-sku"
+            id={`${idPrefix}-sku`}
             value={draft.sku}
             onChange={(event) => patch({ sku: event.target.value.toUpperCase() })}
             className="uppercase"
@@ -911,31 +1153,11 @@ function VariantPanel({
           <p className="mt-1 text-xs text-muted-foreground">{t('admin.variantSkuHint')}</p>
         </div>
         <div>
-          <Label htmlFor="variant-detail-color">{t('admin.variantColor')}</Label>
-          <div className="flex items-center gap-2">
-            <input
-              type="color"
-              value={draft.colorHex === '' ? '#1f2937' : draft.colorHex}
-              onChange={(event) => patch({ colorHex: event.target.value })}
-              aria-label={t('admin.variantColor')}
-              className="h-10 w-12 cursor-pointer rounded-md border border-input bg-background p-1"
-            />
-            <Input
-              id="variant-detail-color"
-              value={draft.colorHex}
-              onChange={(event) => patch({ colorHex: event.target.value })}
-              placeholder="-"
-              maxLength={7}
-              className="flex-1 font-mono"
-            />
-          </div>
-        </div>
-        <div>
-          <Label htmlFor="variant-detail-price" required>
+          <Label htmlFor={`${idPrefix}-price`} required>
             {t('admin.variantPrice')}
           </Label>
           <Input
-            id="variant-detail-price"
+            id={`${idPrefix}-price`}
             type="number"
             min={0}
             step={1000}
@@ -948,9 +1170,9 @@ function VariantPanel({
         </div>
         {variantDetailsAvailable ? (
           <div>
-            <Label htmlFor="variant-detail-compare">{t('admin.variantComparePrice')}</Label>
+            <Label htmlFor={`${idPrefix}-compare`}>{t('admin.variantComparePrice')}</Label>
             <Input
-              id="variant-detail-compare"
+              id={`${idPrefix}-compare`}
               type="number"
               min={0}
               step={1000}
@@ -965,11 +1187,11 @@ function VariantPanel({
           </div>
         ) : null}
         <div>
-          <Label htmlFor="variant-detail-stock" required>
+          <Label htmlFor={`${idPrefix}-stock`} required>
             {t('admin.variantStock')}
           </Label>
           <Input
-            id="variant-detail-stock"
+            id={`${idPrefix}-stock`}
             type="number"
             min={0}
             step={1}
@@ -977,14 +1199,17 @@ function VariantPanel({
             value={draft.stock}
             onChange={(event) => patch({ stock: event.target.value })}
           />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {Number(draft.stock) > 0 ? t('products.inStock') : t('products.outOfStock')}
+          </p>
         </div>
         {variantDetailsAvailable ? (
           <div>
-            <Label htmlFor="variant-detail-min-order" required>
+            <Label htmlFor={`${idPrefix}-min-order`} required>
               {t('admin.variantMinOrder')}
             </Label>
             <Input
-              id="variant-detail-min-order"
+              id={`${idPrefix}-min-order`}
               type="number"
               min={1}
               step={1}
@@ -996,9 +1221,9 @@ function VariantPanel({
         ) : null}
         {variantDetailsAvailable ? (
           <div className="md:col-span-2">
-            <Label htmlFor="variant-detail-desc">{t('admin.variantDescription')}</Label>
+            <Label htmlFor={`${idPrefix}-desc`}>{t('admin.variantDescription')}</Label>
             <Textarea
-              id="variant-detail-desc"
+              id={`${idPrefix}-desc`}
               rows={2}
               value={draft.description}
               onChange={(event) => patch({ description: event.target.value })}
@@ -1008,16 +1233,6 @@ function VariantPanel({
           </div>
         ) : null}
       </div>
-
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={draft.isActive}
-          onChange={(event) => patch({ isActive: event.target.checked })}
-          className="h-4 w-4 accent-primary"
-        />
-        {t('admin.variantActiveLabel')}
-      </label>
 
       <FieldError message={error} />
 
@@ -1030,26 +1245,32 @@ function VariantPanel({
 }
 
 
-function NewVariantPanel({
+function DraftVariantPanel({
+  draftKey,
   product,
   variantDetailsAvailable,
+  draft,
+  images,
+  onChangeDraft,
+  onChangeImages,
   onCreated,
-  onCancel,
 }: {
+  draftKey: string;
   product: Product;
   variantDetailsAvailable: boolean;
-  onCreated: (variant: ProductVariant) => void;
-  onCancel: () => void;
+  draft: VariantFormDraft;
+  images: PendingImage[];
+  onChangeDraft: (key: string, patch: Partial<VariantFormDraft>) => void;
+  onChangeImages: (key: string, images: PendingImage[]) => void;
+  onCreated: (key: string, variant: ProductVariant) => void;
 }) {
   const { t } = useTranslation();
-
-  const [draft, setDraft] = useState<VariantFormDraft>(() => emptyVariantDraft());
-  const [images, setImages] = useState<PendingImage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const idPrefix = `draft-variant-${draftKey}`;
 
   function patch(next: Partial<VariantFormDraft>) {
-    setDraft((current) => ({ ...current, ...next }));
+    onChangeDraft(draftKey, next);
   }
 
   async function handleCreate() {
@@ -1095,39 +1316,37 @@ function NewVariantPanel({
     } catch (uploadError) {
       const message = resolveApiError(uploadError, t);
       toast.error(t('admin.partialSaveError', { message }));
-      onCreated(created);
+      onCreated(draftKey, created);
       setIsSaving(false);
       return;
     }
 
-    images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
     toast.success(t('admin.variantCreated'));
-    onCreated({ ...created, variant_images: uploaded });
+    onCreated(draftKey, { ...created, variant_images: uploaded });
     setIsSaving(false);
   }
 
   return (
     <div className="surface-card space-y-5 border-primary/40 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold">{t('admin.newVariantTab')}</h3>
-          <p className="text-xs text-muted-foreground">{t('admin.variantSectionHint')}</p>
-        </div>
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={isSaving}>
-          {t('admin.cancelEdit')}
-        </Button>
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold">{t('admin.newVariantTab')}</h3>
+        <p className="text-xs text-muted-foreground">{t('admin.draftVariantHint')}</p>
       </div>
 
-      <AdminImagePicker label={t('admin.variantImages')} images={images} onChange={setImages} />
+      <AdminImagePicker
+        label={t('admin.variantImages')}
+        images={images}
+        onChange={(nextImages) => onChangeImages(draftKey, nextImages)}
+      />
 
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="md:col-span-2">
-          <Label htmlFor="new-variant-name" required>
+          <Label htmlFor={`${idPrefix}-name`} required>
             {t('admin.variantNameId')}
           </Label>
           <Input
-            id="new-variant-name"
+            id={`${idPrefix}-name`}
             value={draft.nameId}
             onChange={(event) => patch({ nameId: event.target.value })}
             placeholder={t('admin.variantNamePlaceholder')}
@@ -1135,9 +1354,9 @@ function NewVariantPanel({
           />
         </div>
         <div>
-          <Label htmlFor="new-variant-sku">{t('admin.variantSku')}</Label>
+          <Label htmlFor={`${idPrefix}-sku`}>{t('admin.variantSku')}</Label>
           <Input
-            id="new-variant-sku"
+            id={`${idPrefix}-sku`}
             value={draft.sku}
             onChange={(event) => patch({ sku: event.target.value.toUpperCase() })}
             placeholder={`${product.sku}-VARIAN`}
@@ -1146,31 +1365,11 @@ function NewVariantPanel({
           <p className="mt-1 text-xs text-muted-foreground">{t('admin.variantSkuHint')}</p>
         </div>
         <div>
-          <Label htmlFor="new-variant-color">{t('admin.variantColor')}</Label>
-          <div className="flex items-center gap-2">
-            <input
-              type="color"
-              value={draft.colorHex === '' ? '#1f2937' : draft.colorHex}
-              onChange={(event) => patch({ colorHex: event.target.value })}
-              aria-label={t('admin.variantColor')}
-              className="h-10 w-12 cursor-pointer rounded-md border border-input bg-background p-1"
-            />
-            <Input
-              id="new-variant-color"
-              value={draft.colorHex}
-              onChange={(event) => patch({ colorHex: event.target.value })}
-              placeholder="-"
-              maxLength={7}
-              className="flex-1 font-mono"
-            />
-          </div>
-        </div>
-        <div>
-          <Label htmlFor="new-variant-price" required>
+          <Label htmlFor={`${idPrefix}-price`} required>
             {t('admin.variantPrice')}
           </Label>
           <Input
-            id="new-variant-price"
+            id={`${idPrefix}-price`}
             type="number"
             min={0}
             step={1000}
@@ -1182,9 +1381,9 @@ function NewVariantPanel({
         </div>
         {variantDetailsAvailable ? (
           <div>
-            <Label htmlFor="new-variant-compare">{t('admin.variantComparePrice')}</Label>
+            <Label htmlFor={`${idPrefix}-compare`}>{t('admin.variantComparePrice')}</Label>
             <Input
-              id="new-variant-compare"
+              id={`${idPrefix}-compare`}
               type="number"
               min={0}
               step={1000}
@@ -1199,11 +1398,11 @@ function NewVariantPanel({
           </div>
         ) : null}
         <div>
-          <Label htmlFor="new-variant-stock" required>
+          <Label htmlFor={`${idPrefix}-stock`} required>
             {t('admin.variantStock')}
           </Label>
           <Input
-            id="new-variant-stock"
+            id={`${idPrefix}-stock`}
             type="number"
             min={0}
             step={1}
@@ -1211,14 +1410,17 @@ function NewVariantPanel({
             value={draft.stock}
             onChange={(event) => patch({ stock: event.target.value })}
           />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {Number(draft.stock) > 0 ? t('products.inStock') : t('products.outOfStock')}
+          </p>
         </div>
         {variantDetailsAvailable ? (
           <div>
-            <Label htmlFor="new-variant-min-order" required>
+            <Label htmlFor={`${idPrefix}-min-order`} required>
               {t('admin.variantMinOrder')}
             </Label>
             <Input
-              id="new-variant-min-order"
+              id={`${idPrefix}-min-order`}
               type="number"
               min={1}
               step={1}
@@ -1230,9 +1432,9 @@ function NewVariantPanel({
         ) : null}
         {variantDetailsAvailable ? (
           <div className="md:col-span-2">
-            <Label htmlFor="new-variant-desc">{t('admin.variantDescription')}</Label>
+            <Label htmlFor={`${idPrefix}-desc`}>{t('admin.variantDescription')}</Label>
             <Textarea
-              id="new-variant-desc"
+              id={`${idPrefix}-desc`}
               rows={2}
               value={draft.description}
               onChange={(event) => patch({ description: event.target.value })}
@@ -1243,15 +1445,31 @@ function NewVariantPanel({
         ) : null}
       </div>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={draft.isActive}
-          onChange={(event) => patch({ isActive: event.target.checked })}
-          className="h-4 w-4 accent-primary"
-        />
-        {t('admin.variantActiveLabel')}
-      </label>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border bg-secondary/30 px-3 py-2">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={draft.isActive}
+          aria-label={t('admin.variantActiveLabel')}
+          onClick={() => patch({ isActive: !draft.isActive })}
+          className={cn(
+            'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            draft.isActive ? 'bg-primary' : 'bg-muted-foreground/35',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'inline-block h-5 w-5 transform rounded-full bg-background shadow transition-transform',
+              draft.isActive ? 'translate-x-[22px]' : 'translate-x-0.5',
+            )}
+          />
+        </button>
+        <span className="text-sm font-medium">
+          {draft.isActive ? t('admin.active') : t('admin.inactive')}
+        </span>
+        <span className="text-xs text-muted-foreground">{t('admin.variantActiveHint')}</span>
+      </div>
 
       <FieldError message={error} />
 

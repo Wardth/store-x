@@ -691,18 +691,26 @@ function syncDemoProductVariants(product: Product): void {
   const variants = product.product_variants ?? [];
   if (variants.length === 0) return;
 
+  // Deactivated variants stay saved but never contribute to the product pool;
+  // when every variant is inactive the product has nothing left to sell.
+  const activeVariants = variants.filter((variant) => variant.is_active);
+  if (activeVariants.length === 0) {
+    product.stock = 0;
+    return;
+  }
+
   const currentPrice = product.price;
-  const effectivePrices = variants.map((variant) => variant.price ?? currentPrice);
+  const effectivePrices = activeVariants.map((variant) => variant.price ?? currentPrice);
   const price = Math.min(...effectivePrices);
 
   product.price = price;
-  product.stock = variants.reduce((total, variant) => total + variant.stock, 0);
+  product.stock = activeVariants.reduce((total, variant) => total + variant.stock, 0);
   product.min_order = Math.max(
     1,
-    Math.min(...variants.map((variant) => variant.min_order ?? 1)),
+    Math.min(...activeVariants.map((variant) => variant.min_order ?? 1)),
   );
 
-  const cheapest = variants[effectivePrices.indexOf(price)];
+  const cheapest = activeVariants[effectivePrices.indexOf(price)];
   let compareAtPrice = product.compare_at_price ?? null;
   if (
     cheapest?.compare_price !== null &&

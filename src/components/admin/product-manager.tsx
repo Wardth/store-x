@@ -29,11 +29,12 @@ function isProductVisible(product: Product): boolean {
   return product.is_visible !== false;
 }
 
-/** Cover photo: main product photo first, then the first variant photo. */
+/** Cover photo: main product photo first, then the first active variant photo. */
 function productCover(product: Product): string | null {
   const main = getPrimaryImage(product);
   if (main) return main;
   for (const variant of product.product_variants ?? []) {
+    if (!variant.is_active) continue;
     const image = getVariantPrimaryImage(variant);
     if (image) return image;
   }
@@ -183,7 +184,7 @@ export function AdminProductManager({
         <EmptyState title={t('admin.noProducts')} description={t('admin.noProductsDesc')} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {visibleProducts.map((product) => {
+          {visibleProducts.map((product, index) => {
             const cover = productCover(product);
             const pricing = getProductCardPricing(product);
             const discount = pricing.hasRange
@@ -209,6 +210,8 @@ export function AdminProductManager({
                       src={cover}
                       alt={product.name_id}
                       fill
+                      priority={index < 4}
+                      decoding="async"
                       sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                       className="object-cover transition-transform duration-300 group-hover:scale-105"
                     />

@@ -2,7 +2,6 @@
 
 import { ImagePlus, Loader2, Star, Trash2 } from 'lucide-react';
 import Image from 'next/image';
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -40,7 +39,6 @@ export function AdminProductImageManager({
   onImagesChange?: (productId: string, images: ProductImage[]) => void;
 }) {
   const { t } = useTranslation();
-  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [open, setOpen] = useState(false);
@@ -103,7 +101,6 @@ export function AdminProductImageManager({
       }
 
       if (uploaded > 0) toast.success(t('admin.imageAdded'));
-      router.refresh();
     } catch (uploadError) {
       setError(resolveApiError(uploadError, t));
     } finally {
@@ -131,7 +128,6 @@ export function AdminProductImageManager({
       );
       commit(result.images);
       toast.success(t('admin.primaryUpdated'));
-      router.refresh();
     } catch (mutationError) {
       setError(resolveApiError(mutationError, t));
     } finally {
@@ -155,7 +151,6 @@ export function AdminProductImageManager({
       );
       commit(result.images);
       toast.success(t('admin.imageRemoved'));
-      router.refresh();
     } catch (mutationError) {
       setError(resolveApiError(mutationError, t));
     } finally {

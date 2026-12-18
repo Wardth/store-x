@@ -7,10 +7,13 @@ export function ProductGrid({
   products,
   language,
   className,
+  priorityCount = 4,
 }: {
   products: Product[];
   language: AppLanguage;
   className?: string;
+  /** How many leading cards load their photo eagerly (first visible row). */
+  priorityCount?: number;
 }) {
   return (
     <div
@@ -19,8 +22,13 @@ export function ProductGrid({
         className,
       )}
     >
-      {products.map((product) => (
-        <ProductCard key={product.id} product={product} language={language} />
+      {products.map((product, index) => (
+        <ProductCard
+          key={product.id}
+          product={product}
+          language={language}
+          priority={index < priorityCount}
+        />
       ))}
     </div>
   );

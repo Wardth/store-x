@@ -11,7 +11,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/feedback';
 import { cn } from '@/lib/utils';
 
 export interface GalleryImage {
@@ -20,15 +19,22 @@ export interface GalleryImage {
   alt: string;
 }
 
-export function ProductGallery({ images, name }: { images: GalleryImage[]; name: string }) {
+export function ProductGallery({
+  images,
+  name,
+  outOfStock = false,
+}: {
+  images: GalleryImage[];
+  name: string;
+  /** Shows the "out of stock" label on top of the photo (checkout is blocked elsewhere). */
+  outOfStock?: boolean;
+}) {
   const { t } = useTranslation();
   const [activeId, setActiveId] = useState(images[0]?.id ?? '');
-  const [loadedIds, setLoadedIds] = useState<Record<string, boolean>>({});
   const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   const [zoomOpen, setZoomOpen] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const activeImageRef = useRef<HTMLImageElement>(null);
 
   const activeIndex = Math.max(
     0,
@@ -36,21 +42,20 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
   );
   const active = images[activeIndex] ?? images[0];
   const activeKey = active?.id ?? '';
-  const activeLoaded = activeKey ? Boolean(loadedIds[activeKey]) : false;
   const activeFailed = activeKey ? Boolean(failedIds[activeKey]) : false;
   const count = images.length;
 
+  // Switching variants changes the image list. Keep the current photo when it
+  // still exists, otherwise show the first photo of the new list at once.
   useEffect(() => {
-    if (!activeKey) return;
-    // Cached images can finish loading before hydration, so onLoad may not fire.
-    const node = activeImageRef.current;
-    if (!node?.complete) return;
-    if (node.naturalWidth > 0) {
-      setLoadedIds((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: true }));
-    } else {
-      setFailedIds((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: true }));
+    if (images.length === 0) {
+      if (activeId !== '') setActiveId('');
+      return;
     }
-  }, [activeKey]);
+    if (!images.some((image) => image.id === activeId)) {
+      setActiveId(images[0].id);
+    }
+  }, [activeId, images]);
 
   function goTo(index: number) {
     if (count === 0) return;
@@ -123,8 +128,8 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
           </span>
         ) : (
           <>
-            {!activeLoaded ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
-            {/* Clicking the main image opens the zoom lightbox. */}
+            {/* Every photo of the selected variant stays mounted (max 3) so
+                switching photos is an instant crossfade instead of a reload. */}
             <button
               type="button"
               onClick={() => {
@@ -134,31 +139,40 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
               aria-label={t('products.zoomImage')}
               className="absolute inset-0 block h-full w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              <Image
-                ref={activeImageRef}
-                key={active.id}
-                src={active.url}
-                alt={active.alt || name}
-                fill
-                priority
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                draggable={false}
-                onLoad={() =>
-                  setLoadedIds((prev) =>
-                    prev[active.id] ? prev : { ...prev, [active.id]: true },
-                  )
-                }
-                onError={() =>
-                  setFailedIds((prev) =>
-                    prev[active.id] ? prev : { ...prev, [active.id]: true },
-                  )
-                }
-                className={cn(
-                  'object-cover transition-opacity duration-300',
-                  activeLoaded ? 'animate-fade-in opacity-100' : 'opacity-0',
-                )}
-              />
+              {images.map((image, index) => {
+                if (failedIds[image.id]) return null;
+                const isActive = image.id === active.id;
+                return (
+                  <Image
+                    key={image.id}
+                    src={image.url}
+                    alt={image.alt || name}
+                    aria-hidden={!isActive}
+                    fill
+                    priority={index === 0}
+                    loading={index === 0 ? undefined : 'eager'}
+                    sizes="(max-width: 1024px) 100vw, 50vw"
+                    draggable={false}
+                    onError={() =>
+                      setFailedIds((prev) =>
+                        prev[image.id] ? prev : { ...prev, [image.id]: true },
+                      )
+                    }
+                    className={cn(
+                      'object-cover transition-opacity duration-200 ease-out',
+                      isActive ? 'opacity-100' : 'opacity-0',
+                    )}
+                  />
+                );
+              })}
             </button>
+            {outOfStock ? (
+              <span className="pointer-events-none absolute inset-0 grid place-items-center bg-background/55">
+                <span className="rounded-full bg-destructive px-4 py-1.5 text-sm font-semibold text-destructive-foreground shadow-soft">
+                  {t('products.outOfStock')}
+                </span>
+              </span>
+            ) : null}
             <span className="pointer-events-none absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-background/85 text-foreground shadow-soft backdrop-blur">
               <ZoomIn className="h-4 w-4" aria-hidden="true" />
             </span>
@@ -238,6 +252,7 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
                   alt=""
                   fill
                   sizes="64px"
+                  loading="eager"
                   className="object-cover"
                 />
               </button>

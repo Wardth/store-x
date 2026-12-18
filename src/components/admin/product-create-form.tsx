@@ -648,17 +648,22 @@ export function AdminProductCreateForm({
                         </div>
                       </div>
 
-                      <label className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={entry.draft.isActive}
-                          onChange={(event) =>
-                            updateVariantField(entry.key, { isActive: event.target.checked })
-                          }
-                          className="h-4 w-4 accent-primary"
-                        />
-                        {t('admin.variantActiveLabel')}
-                      </label>
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={entry.draft.isActive}
+                            onChange={(event) =>
+                              updateVariantField(entry.key, { isActive: event.target.checked })
+                            }
+                            className="h-4 w-4 accent-primary"
+                          />
+                          {t('admin.variantActiveLabel')}
+                        </label>
+                        <span className="text-xs text-muted-foreground">
+                          {t('admin.variantActiveHint')}
+                        </span>
+                      </div>
                     </>
                   )}
                 </li>

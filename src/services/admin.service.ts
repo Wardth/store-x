@@ -826,7 +826,9 @@ async function syncProductFromVariants(
   productId: string,
 ): Promise<void> {
   const details = await supportsVariantDetails();
-  const variantColumns = details ? 'price, compare_price, stock, min_order' : 'price, stock';
+  const variantColumns = details
+    ? 'price, compare_price, stock, min_order, is_active'
+    : 'price, stock, is_active';
 
   const [{ data: variantRows, error: variantError }, { data: productRow, error: productError }] =
     await Promise.all([
@@ -854,21 +856,34 @@ async function syncProductFromVariants(
     compare_price?: number | string | null;
     stock: number | string;
     min_order?: number;
+    is_active?: boolean;
   }>(variantRows);
   if (variants.length === 0) return;
 
+  // Deactivated variants stay in the database (so the owner can reactivate
+  // them later) but must not count towards the product's price or stock pool.
+  const activeVariants = variants.filter((variant) => variant.is_active !== false);
+  if (activeVariants.length === 0) {
+    const { error: hideError } = await admin
+      .from('products')
+      .update({ stock: 0, updated_at: new Date().toISOString() })
+      .eq('id', productId);
+    if (hideError) writeFailed('syncProductFromVariants(hide product)', hideError);
+    return;
+  }
+
   const currentPrice = Number(product.price);
-  const effectivePrices = variants.map((variant) =>
+  const effectivePrices = activeVariants.map((variant) =>
     variant.price === null || variant.price === undefined ? currentPrice : Number(variant.price),
   );
   const price = Math.min(...effectivePrices);
-  const stock = variants.reduce((total, variant) => total + Number(variant.stock), 0);
+  const stock = activeVariants.reduce((total, variant) => total + Number(variant.stock), 0);
   const minOrder = details
-    ? Math.max(1, Math.min(...variants.map((variant) => Number(variant.min_order ?? 1))))
+    ? Math.max(1, Math.min(...activeVariants.map((variant) => Number(variant.min_order ?? 1))))
     : Math.max(1, Number(product.min_order));
 
   const cheapestIndex = effectivePrices.indexOf(price);
-  const cheapestCompare = variants[cheapestIndex]?.compare_price;
+  const cheapestCompare = activeVariants[cheapestIndex]?.compare_price;
 
   let compareAtPrice =
     product.compare_at_price === null ? null : Number(product.compare_at_price);

@@ -1,5 +1,6 @@
 'use client';
 
+import { Package } from 'lucide-react';
 import Image from 'next/image';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -71,7 +72,7 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
 
   return (
     <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
-      <ProductGallery key={selected?.id ?? 'single'} images={images} name={name} />
+      <ProductGallery images={images} name={name} outOfStock={isOutOfStock} />
 
       <div className="space-y-6">
         <div className="space-y-2">
@@ -162,14 +163,19 @@ export function ProductDetail({ product, language }: ProductDetailProps) {
                           alt={label}
                           fill
                           sizes="64px"
+                          loading="eager"
                           className="object-cover"
                         />
-                      ) : (
+                      ) : variant.color_hex ? (
                         <span
                           aria-hidden="true"
                           className="absolute inset-0"
-                          style={{ backgroundColor: variant.color_hex ?? '#e5e7eb' }}
+                          style={{ backgroundColor: variant.color_hex }}
                         />
+                      ) : (
+                        <span className="absolute inset-0 grid place-items-center text-muted-foreground">
+                          <Package className="h-6 w-6" aria-hidden="true" />
+                        </span>
                       )}
                       {!available ? (
                         <span aria-hidden="true" className="absolute inset-0 bg-background/60" />

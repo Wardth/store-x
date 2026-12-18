@@ -4,12 +4,12 @@ import { Images, Package } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AddToCartButton } from '@/components/catalog/add-to-cart-button';
 import { Button } from '@/components/ui/button';
-import { Badge, Skeleton } from '@/components/ui/feedback';
+import { Badge } from '@/components/ui/feedback';
 import type { AppLanguage } from '@/i18n/config';
 import { localized, money } from '@/lib/localized';
 import {
@@ -26,19 +26,21 @@ export function ProductCard({
   product,
   language,
   className,
+  priority = false,
 }: {
   product: Product;
   language: AppLanguage;
   className?: string;
+  /** Loads the photo eagerly — use for the first cards visible on screen. */
+  priority?: boolean;
 }) {
   const { t } = useTranslation();
   const router = useRouter();
-  const imageRef = useRef<HTMLImageElement>(null);
-  const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const name = localized(language, product.name_id, product.name_en);
   const variants = getActiveVariants(product);
   const hasVariants = variants.length > 0;
+  const coloredVariants = variants.filter((variant) => Boolean(variant.color_hex));
   const variantImages = variants
     .map((variant) => getVariantPrimaryImage(variant))
     .filter((url): url is string => Boolean(url));
@@ -66,15 +68,7 @@ export function ProductCard({
     : Math.max(0, product.stock);
 
   useEffect(() => {
-    setImageLoaded(false);
     setImageFailed(false);
-
-    // Cached images can finish loading before hydration, so onLoad may not fire.
-    const node = imageRef.current;
-    if (node?.complete) {
-      if (node.naturalWidth > 0) setImageLoaded(true);
-      else setImageFailed(true);
-    }
   }, [image]);
 
   function handleCardClick(event: React.MouseEvent<HTMLElement>) {
@@ -97,27 +91,28 @@ export function ProductCard({
         className="relative block aspect-square overflow-hidden bg-muted"
       >
         {image && !imageFailed ? (
-          <>
-            {!imageLoaded ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
-            <Image
-              ref={imageRef}
-              src={image}
-              alt={name}
-              fill
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              onLoad={() => setImageLoaded(true)}
-              onError={() => setImageFailed(true)}
-              className={cn(
-                'object-cover transition-[transform,opacity] duration-300 group-hover:scale-105',
-                imageLoaded ? 'opacity-100' : 'opacity-0',
-              )}
-            />
-          </>
+          <Image
+            src={image}
+            alt={name}
+            fill
+            priority={priority}
+            decoding="async"
+            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+            onError={() => setImageFailed(true)}
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+          />
         ) : (
           <span className="grid h-full place-items-center text-muted-foreground">
             <Package className="h-10 w-10" aria-hidden="true" />
           </span>
         )}
+        {isOutOfStock ? (
+          <span className="pointer-events-none absolute inset-0 grid place-items-center bg-background/55">
+            <span className="rounded-full bg-destructive px-3 py-1 text-xs font-semibold text-destructive-foreground shadow-soft">
+              {t('products.outOfStock')}
+            </span>
+          </span>
+        ) : null}
         {discount > 0 ? (
           <span className="absolute left-2 top-2">
             <Badge variant="destructive">{t('products.discountBadge', { percent: discount })}</Badge>
@@ -148,22 +143,22 @@ export function ProductCard({
         </h3>
 
         <div className="mt-auto space-y-2">
-          {hasVariants ? (
+          {hasVariants && coloredVariants.length > 0 ? (
             <div
               className="flex flex-wrap items-center gap-1.5"
               aria-label={t('products.variantCount', { count: variants.length })}
             >
-              {variants.slice(0, 6).map((variant) => (
+              {coloredVariants.slice(0, 6).map((variant) => (
                 <span
                   key={variant.id}
                   title={localized(language, variant.name_id, variant.name_en)}
                   className="h-3.5 w-3.5 rounded-full border border-border"
-                  style={variant.color_hex ? { backgroundColor: variant.color_hex } : undefined}
+                  style={{ backgroundColor: variant.color_hex ?? undefined }}
                 />
               ))}
-              {variants.length > 6 ? (
+              {coloredVariants.length > 6 ? (
                 <span className="text-[10px] font-medium text-muted-foreground">
-                  +{variants.length - 6}
+                  +{coloredVariants.length - 6}
                 </span>
               ) : null}
             </div>
