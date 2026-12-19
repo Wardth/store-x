@@ -8,7 +8,6 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AddToCartButton } from '@/components/catalog/add-to-cart-button';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/feedback';
 import type { AppLanguage } from '@/i18n/config';
 import { localized, money } from '@/lib/localized';
@@ -187,11 +186,9 @@ export function ProductCard({
             <p className="text-xs text-muted-foreground">{t('products.inStock')}</p>
           )}
 
-          {hasVariants ? (
-            <Button asChild size="sm" variant="outline" className="w-full">
-              <Link href={`/products/${product.slug}`}>{t('products.chooseVariant')}</Link>
-            </Button>
-          ) : (
+          {/* Products with variants open the detail page instead of showing a
+              "choose variant" button; the whole card is already clickable. */}
+          {!hasVariants ? (
             <AddToCartButton
               productId={product.id}
               stock={product.stock}
@@ -200,7 +197,7 @@ export function ProductCard({
               variant="outline"
               fullWidth
             />
-          )}
+          ) : null}
         </div>
       </div>
     </article>

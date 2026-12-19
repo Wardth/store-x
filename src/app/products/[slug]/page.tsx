@@ -61,7 +61,8 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
         ) : null}
       </nav>
 
-      <ProductDetail product={product} language={language} />
+      {/* Keyed by product id so gallery/variant state resets between products. */}
+      <ProductDetail key={product.id} product={product} language={language} />
 
       <section className="grid gap-6 lg:grid-cols-2">
         <div className="surface-card space-y-3 p-6">

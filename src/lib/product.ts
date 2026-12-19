@@ -6,6 +6,11 @@ export interface GalleryImage {
   alt: string;
 }
 
+/** Storefront gallery photo; `variantId` is null for the product's own photos. */
+export interface GallerySlide extends GalleryImage {
+  variantId: string | null;
+}
+
 function sortImages<T extends { is_primary: boolean; sort_order: number }>(images: T[]): T[] {
   return [...images].sort((a, b) => {
     if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
@@ -101,15 +106,22 @@ export function getVariantImages(product: Product, variant: ProductVariant): Gal
 }
 
 /**
- * Gallery for the selected colour: the variant's own photos win, falling back
- * to the shared product gallery when the variant has none uploaded yet.
+ * Storefront gallery: the product's own photos come first (the main product is
+ * what buyers see first), followed by each active variant's photos. Swiping or
+ * clicking a variant photo selects that variant.
  */
-export function getGalleryImages(product: Product, variant?: ProductVariant | null): GalleryImage[] {
-  if (variant) {
-    const variantImages = getVariantImages(product, variant);
-    if (variantImages.length > 0) return variantImages;
-  }
-  return getProductImages(product);
+export function getGallerySlides(product: Product): GallerySlide[] {
+  const mainPhotos = getProductImages(product).map((image) => ({
+    ...image,
+    variantId: null,
+  }));
+  const variantPhotos = getActiveVariants(product).flatMap((variant) =>
+    getVariantImages(product, variant).map((image) => ({
+      ...image,
+      variantId: variant.id,
+    })),
+  );
+  return [...mainPhotos, ...variantPhotos];
 }
 
 export function getVariantPrimaryImage(

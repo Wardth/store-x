@@ -219,9 +219,15 @@ dibuat otomatis serta unik; jika dua admin menambah nama yang sama bersamaan,
 backend mengembalikan kategori yang sudah ada.
 
 Di halaman detail produk pelanggan, identitas toko **SINAR DEBORA** selalu
-tampil di atas nama produk; pilihan **Pilih Varian** menampilkan thumbnail dan
-nama tiap varian, dan galeri, nama, harga, harga coret, stok, minimum
-pembelian, serta SKU langsung berganti mengikuti varian yang dipilih. Gambar
+tampil di atas nama produk. Halaman dibuka dengan menampilkan produk utama
+lebih dulu (foto utama, nama, harga, stok, dan SKU produk); foto tiap varian
+aktif ditambahkan setelah foto utama di galeri sehingga menggeser atau
+mengklik thumbnail foto varian langsung memilih varian tersebut dan mengganti
+nama, harga, harga coret, stok, minimum pembelian, serta SKU (menggeser kembali
+ke foto utama mengembalikan tampilan produk utama). Panel **Pilih Varian**
+(termasuk pilihan **Utama**) hanya muncul bila ada varian yang belum punya
+foto. Kartu katalog produk bervarian tidak menampilkan tombol **Pilih varian**;
+seluruh kartu tetap bisa diklik menuju halaman detail. Gambar
 utama bisa diklik untuk zoom. Keranjang menyimpan `variant_id`, nama varian,
 SKU, gambar varian, harga, dan jumlah per baris; varian berbeda menjadi baris
 terpisah, sedangkan produk+varian yang sama menambah jumlah.

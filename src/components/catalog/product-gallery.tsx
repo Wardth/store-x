@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Package, ZoomIn } from 'lucide-react';
 import Image from 'next/image';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -17,49 +17,41 @@ export interface GalleryImage {
   id: string;
   url: string;
   alt: string;
+  /** Variant this photo belongs to; null/undefined for the product's own photos. */
+  variantId?: string | null;
 }
 
 export function ProductGallery({
   images,
   name,
   outOfStock = false,
+  activeId,
+  onActiveIdChange,
 }: {
   images: GalleryImage[];
   name: string;
   /** Shows the "out of stock" label on top of the photo (checkout is blocked elsewhere). */
   outOfStock?: boolean;
+  /** Currently shown photo; owned by the parent so variant selection stays in sync. */
+  activeId: string;
+  onActiveIdChange: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const [activeId, setActiveId] = useState(images[0]?.id ?? '');
   const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   const [zoomOpen, setZoomOpen] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
-  const activeIndex = Math.max(
-    0,
-    images.findIndex((image) => image.id === activeId),
-  );
+  const foundIndex = images.findIndex((image) => image.id === activeId);
+  const activeIndex = foundIndex >= 0 ? foundIndex : 0;
   const active = images[activeIndex] ?? images[0];
   const activeKey = active?.id ?? '';
   const activeFailed = activeKey ? Boolean(failedIds[activeKey]) : false;
   const count = images.length;
 
-  // Switching variants changes the image list. Keep the current photo when it
-  // still exists, otherwise show the first photo of the new list at once.
-  useEffect(() => {
-    if (images.length === 0) {
-      if (activeId !== '') setActiveId('');
-      return;
-    }
-    if (!images.some((image) => image.id === activeId)) {
-      setActiveId(images[0].id);
-    }
-  }, [activeId, images]);
-
   function goTo(index: number) {
     if (count === 0) return;
-    setActiveId(images[(index + count) % count].id);
+    onActiveIdChange(images[(index + count) % count].id);
   }
 
   function step(delta: number) {
